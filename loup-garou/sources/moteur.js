@@ -290,6 +290,20 @@ function depouiller(g, v, premier) {
 }
 
 /* ───────── Victoire ───────── */
+/* Les loups aussi nombreux que les autres ont gagné, sauf si quelqu'un peut encore renverser la partie :
+   un pouvoir qui tue ou protège, un rôle solitaire, un couple loup et villageois, ou une majorité au vote. */
+function renversable(g, alive, wolves) {
+  const autres = alive.filter(s => !isWolf(s)), P = !g.powersLost, f = g.flags;
+  if (alive.some(s => s.lover && isWolf(s)) && autres.some(s => s.lover)) return true;
+  for (const s of autres) {
+    if (s.role === 'assassin' || s.role === 'flute' || s.role === 'sectaire') return true;
+    if (s.role === 'comedien' && f.comPow.some(k => k === 'salvateur' || k === 'corbeau')) return true;
+    if (P && (['chasseur', 'salvateur', 'chevalier', 'kamikaze', 'corbeau', 'squatteur'].includes(s.role) || (s.role === 'sorciere' && f.witchDeath && g.na.poison == null))) return true;
+  }
+  if (g.pendingDawn.some(p => p.cause === 'chevalier' && aliveOk(seat(g, p.n)))) return true; // l'épée rouillée n'a pas encore frappé
+  const cap = alive.find(s => s.capitaine);
+  return autres.length + (cap && !isWolf(cap) ? 1 : 0) > wolves.length + (cap && isWolf(cap) ? 1 : 0);
+}
 function checkVictory(g) {
   const alive = living(g);
   if (alive.length === 0) return { winner: 'egalite', text: 'Plus personne en vie : égalité.' };
@@ -308,6 +322,7 @@ function checkVictory(g) {
   const solos = alive.filter(s => s.role === 'assassin' || s.role === 'flute' || s.role === 'lgb');
   if (wolves.length === 0 && solos.length === 0) return { winner: 'village', text: 'Il n’y a plus aucun loup.' };
   if (wolves.length === alive.length && !alive.some(s => s.role === 'lgb')) return { winner: 'loups', text: 'Il ne reste que des loups.' };
+  if (wolves.length && wolves.length * 2 >= alive.length && !alive.some(s => s.role === 'lgb') && !renversable(g, alive, wolves)) return { winner: 'loups', text: 'Les loups sont au moins aussi nombreux que les autres : le village ne peut plus gagner.' };
   return null;
 }
 const WINNERS = [

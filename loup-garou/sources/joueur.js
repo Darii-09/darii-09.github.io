@@ -59,7 +59,7 @@ function viewJoueur() {
   const p = OL.pub; if (!p) return `<div class="screen"><div class="tv"><div class="emblem big">${icon('wolf-howl')}</div><div class="occupe">Le village apparaît…</div></div></div>`;
   const moi = moiPub(), pr = OL.priv && OL.priv.g === p.gid ? OL.priv : null;
   const chip = p.phase === 'jeu' ? phaseLabel(p.nuit, p.sec) : { ic: 'campfire', t: p.phase === 'fin' ? 'Fin' : 'Salon' };
-  const c = p.phase === 'fin' ? { corps: `<div class="end">${finHtml(p.gagnant, `${p.village} · ${plural(p.nuits, 'nuit', 'nuits')}`, p.seats, p.pactes, moi ? moi.n : 0)}<p class="attente">Le narrateur prépare la suite.</p></div>` }
+  const c = p.phase === 'fin' ? { corps: `<div class="end">${finHtml(p.gagnant, `${p.village} · ${plural(p.nuits, 'nuit', 'nuits')}`, p.seats, p.pactes, moi ? moi.n : 0, p.raison)}<p class="attente">Le narrateur prépare la suite.</p></div>` }
     : p.phase === 'salon' || p.present ? salonJoueur(p) : jeuJoueur(p, moi, pr);
   return `<div class="jr"><header class="topbar"><span class="village">${esc(p.village)}</span><span class="phase-chip">${icon(chip.ic)}${esc(chip.t)}</span>${reseauHtml()}<span class="spacer"></span>
       <button class="iconbtn" data-a="voirRoles" aria-label="Rôles de la partie">${icon('scroll-unfurled')}</button><button class="iconbtn" data-a="menuJoueur" aria-label="Menu">${icon('hamburger-menu')}</button></header>

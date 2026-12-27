@@ -79,7 +79,7 @@ button.place { cursor: pointer; }
 .fin-roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; width: min(900px, 100%); text-align: left; }
 .fin-role { position: relative; display: flex; align-items: center; gap: 10px; padding: 7px 12px; background: var(--tex) 0 0 / 256px 256px, var(--parch); border: 2px solid #111; color: #111; font-size: 15px; line-height: 1.25; }
 .fin-role span { display: grid; flex: 1; min-width: 0; } .fin-role > .ico:first-child, .fin-role > img.rart { width: 34px; height: 34px; flex: none; } .fin-role .ico { color: #a3232a; } .fin-role .ptombe { width: 20px; height: 20px; color: #3a352c; } .fin-role.mort { background: var(--parch-2); } .fin-role.moi { outline: 4px solid #b3262b; }
-.end .attente { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 16px; color: var(--muted); } .end .crown { flex: none; } .end p { letter-spacing: .06em; }
+.end .raison { font-size: 19px; max-width: 34ch; text-wrap: balance; } .end .attente { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 16px; color: var(--muted); } .end .crown { flex: none; } .end p { letter-spacing: .06em; }
 
 /* ───────── Téléphone d'un joueur ───────── */
 .jr { height: 100%; display: flex; flex-direction: column; position: relative; z-index: 1; }

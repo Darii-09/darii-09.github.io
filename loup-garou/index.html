@@ -765,7 +765,7 @@ button.place { cursor: pointer; }
 .fin-roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; width: min(900px, 100%); text-align: left; }
 .fin-role { position: relative; display: flex; align-items: center; gap: 10px; padding: 7px 12px; background: var(--tex) 0 0 / 256px 256px, var(--parch); border: 2px solid #111; color: #111; font-size: 15px; line-height: 1.25; }
 .fin-role span { display: grid; flex: 1; min-width: 0; } .fin-role > .ico:first-child, .fin-role > img.rart { width: 34px; height: 34px; flex: none; } .fin-role .ico { color: #a3232a; } .fin-role .ptombe { width: 20px; height: 20px; color: #3a352c; } .fin-role.mort { background: var(--parch-2); } .fin-role.moi { outline: 4px solid #b3262b; }
-.end .attente { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 16px; color: var(--muted); } .end .crown { flex: none; } .end p { letter-spacing: .06em; }
+.end .raison { font-size: 19px; max-width: 34ch; text-wrap: balance; } .end .attente { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 16px; color: var(--muted); } .end .crown { flex: none; } .end p { letter-spacing: .06em; }
 
 /* ───────── Téléphone d'un joueur ───────── */
 .jr { height: 100%; display: flex; flex-direction: column; position: relative; z-index: 1; }
@@ -1397,6 +1397,20 @@ function depouiller(g, v, premier) {
 }
 
 /* ───────── Victoire ───────── */
+/* Les loups aussi nombreux que les autres ont gagné, sauf si quelqu'un peut encore renverser la partie :
+   un pouvoir qui tue ou protège, un rôle solitaire, un couple loup et villageois, ou une majorité au vote. */
+function renversable(g, alive, wolves) {
+  const autres = alive.filter(s => !isWolf(s)), P = !g.powersLost, f = g.flags;
+  if (alive.some(s => s.lover && isWolf(s)) && autres.some(s => s.lover)) return true;
+  for (const s of autres) {
+    if (s.role === 'assassin' || s.role === 'flute' || s.role === 'sectaire') return true;
+    if (s.role === 'comedien' && f.comPow.some(k => k === 'salvateur' || k === 'corbeau')) return true;
+    if (P && (['chasseur', 'salvateur', 'chevalier', 'kamikaze', 'corbeau', 'squatteur'].includes(s.role) || (s.role === 'sorciere' && f.witchDeath && g.na.poison == null))) return true;
+  }
+  if (g.pendingDawn.some(p => p.cause === 'chevalier' && aliveOk(seat(g, p.n)))) return true; // l'épée rouillée n'a pas encore frappé
+  const cap = alive.find(s => s.capitaine);
+  return autres.length + (cap && !isWolf(cap) ? 1 : 0) > wolves.length + (cap && isWolf(cap) ? 1 : 0);
+}
 function checkVictory(g) {
   const alive = living(g);
   if (alive.length === 0) return { winner: 'egalite', text: 'Plus personne en vie : égalité.' };
@@ -1415,6 +1429,7 @@ function checkVictory(g) {
   const solos = alive.filter(s => s.role === 'assassin' || s.role === 'flute' || s.role === 'lgb');
   if (wolves.length === 0 && solos.length === 0) return { winner: 'village', text: 'Il n’y a plus aucun loup.' };
   if (wolves.length === alive.length && !alive.some(s => s.role === 'lgb')) return { winner: 'loups', text: 'Il ne reste que des loups.' };
+  if (wolves.length && wolves.length * 2 >= alive.length && !alive.some(s => s.role === 'lgb') && !renversable(g, alive, wolves)) return { winner: 'loups', text: 'Les loups sont au moins aussi nombreux que les autres : le village ne peut plus gagner.' };
   return null;
 }
 const WINNERS = [
@@ -1922,7 +1937,7 @@ async function reprendre(sess) {
     S.ui.occupe = null;
     if (sess.role === 'hote' && info.hote === moi && S.soiree && S.soiree.code === sess.code) {
       entrer('hote', sess.code, '', moi);
-      return go(S.game ? (S.game.ended ? 'end' : 'game') : 'salon');
+      go(S.game ? (S.game.ended ? 'end' : 'game') : 'salon'); return autoWinSoon();
     }
     if (sess.role === 'invite' && info.hote && info.joueurs[moi]) { entrer('invite', sess.code, sess.nom, moi); OL.envoi = sess.envoi || {}; return go('joueur'); }
     ecrire(KEY_OL, null); if (sess.role === 'hote') Store.oublier();
@@ -2039,7 +2054,7 @@ function makePub() {
     if (fin && isWolf(x)) o.w = 1; if (fin && x.lover) o.l = 1;
     return o;
   });
-  if (fin) { pub.sec = 'jour'; pub.pas = 'fin'; pub.gagnant = g.ended.winner; pub.titre = titreFin(g.ended.winner); pub.nuits = g.night; pub.pactes = evPactes(g); return pub; }
+  if (fin) { pub.sec = 'jour'; pub.pas = 'fin'; pub.gagnant = g.ended.winner; pub.titre = titreFin(g.ended.winner); pub.nuits = g.night; pub.pactes = evPactes(g); pub.raison = g.ended.text || ''; return pub; }
   const s = currentStep();
   Object.assign(pub, { sec: s.sec, pas: s.key, type: s.type, nuit: g.night });
   if (g.powersLost) pub.perdus = 1;
@@ -2511,15 +2526,15 @@ function viewPresent() {
 function viewEnd() {
   const g = S.game; if (!g || !g.ended) return viewSalon();
   return `<div class="screen" data-keep-scroll="fin"><div class="end">
-    ${finHtml(g.ended.winner, `${S.soiree ? S.soiree.village : ''} · ${plural(g.night, 'nuit', 'nuits')}`, makePub().seats, evPactes(g))}
+    ${finHtml(g.ended.winner, `${S.soiree ? S.soiree.village : ''} · ${plural(g.night, 'nuit', 'nuits')}`, makePub().seats, evPactes(g), 0, g.ended.text)}
     <div class="row centre"><button class="btn small ghost" data-a="notOver">${icon('anticlockwise-rotation')}Ce n’est pas fini</button><button class="btn small" data-a="compSave">${icon('save')}Enregistrer la compo</button></div>
     <div class="row centre"><button class="btn primary big" data-a="versSalonOk">${icon('cycle')}Nouvelle partie</button><button class="btn" data-a="endSoiree">${icon('exit-door')}Terminer la soirée</button></div>
   </div></div>`;
 }
 // Même écran pour le narrateur et les joueurs : tous les rôles sont révélés
-function finHtml(w, sous, seats, pactes, moi) {
+function finHtml(w, sous, seats, pactes, moi, raison) {
   return `<div class="crown">${icon(w === 'loups' ? 'wolf-howl' : w === 'egalite' ? 'tombstone' : 'crown')}</div>
-    <h1>${esc(titreFin(w))}</h1><p>${esc(sous)}</p>
+    <h1>${esc(titreFin(w))}</h1>${raison ? `<div class="raison">${esc(raison)}</div>` : ''}<p>${esc(sous)}</p>
     <div class="fin-roles">${seats.map(x => `<div class="fin-role ${x.a ? '' : 'mort'} ${x.n === moi ? 'moi' : ''}">${roleArt(x.r)}<span><b>${esc(x.name)}</b>${esc(roleName(x.r))}${x.w && !WOLF_ROLES.has(x.r) ? ' (devenu loup)' : ''}${x.l ? ` ${icon('hearts')}` : ''}</span>${x.a ? '' : icon('tombstone', 'ptombe')}</div>`).join('')}</div>
     ${pactes && pactes.length ? `<div class="panel ev-end"><b>${icon('devil-mask')} Pacte avec le Diable</b>${pactes.map(l => `<div>${esc(l)}</div>`).join('')}</div>` : ''}`;
 }
@@ -2553,6 +2568,7 @@ function enterStep(key) {
 }
 function goStep(delta, force) {
   const g = S.game, st = stepsNow(), idx = st.findIndex(x => x.key === g.stepKey), cur = st[idx];
+  if (delta > 0 && g.finAt && g.suggest) return endGame(g.suggest.winner); // inutile d'attendre
   if (delta < 0) { if (idx > 0) enterStep(st[idx - 1].key); return changed(); }
   const block = blockNext(cur);
   if (block) return toast(block);
@@ -2652,13 +2668,11 @@ function viewUndoBtn() {
 A.stopSfx = () => { Audio2.play('__stop'); toast('Bruitage coupé.'); };
 
 /* ───────── Victoire ───────── */
-const cartesAttendues = g => !!(g.reveal && g.reveal.cards.some(c => !c.up && !c.hid));
+const FIN_MS = 4000; // le temps que tout le monde voie les derniers morts
 function viewBanner(g) {
   if (!g.suggest) return '';
-  const w = titreFin(g.suggest.winner);
   const tir = g.prompts.some(p => p.type === 'chasseur');
-  if (cartesAttendues(g) || tir) return `<div class="banner">${icon('crown', 'gold')}<span class="t"><b>${esc(w)}.</b> ${tir ? 'Termine l’action en attente.' : 'Retourne les cartes pour finir la partie.'}</span></div>`;
-  return '';
+  return `<div class="banner">${icon('crown', 'gold')}<span class="t"><b>${esc(titreFin(g.suggest.winner))}.</b> ${tir ? 'Le Chasseur tire d’abord : son tir peut tout changer.' : 'La partie se termine toute seule…'}</span>${g.finAt ? `<button class="btn small" data-a="notOver">Ce n’est pas fini</button>` : ''}</div>`;
 }
 function winSig(g) { return g.seats.map(s => s.alive ? 1 : 0).join(''); }
 function checkWin() {
@@ -2666,21 +2680,31 @@ function checkWin() {
   if (g.suggest && g.suggest.winner === 'ange') return; // l'Ange a déjà gagné
   const r = checkVictory(g);
   g.suggest = r && g.suggestOff === winSig(g) ? null : r;
+  if (!g.suggest) g.finAt = null;
 }
-// La partie se termine toute seule, une fois les cartes retournées et les réactions réglées
+/* Dès qu'une victoire est sûre, l'appli retourne les dernières cartes, laisse voir les morts, puis finit la partie.
+   Seul le tir du Chasseur la retient, car il peut changer le gagnant. */
 let autoWinT = null;
-function autoWinSoon() { clearTimeout(autoWinT); autoWinT = setTimeout(autoWin, 0); }
+function autoWinSoon(ms) { clearTimeout(autoWinT); autoWinT = setTimeout(autoWin, ms || 0); }
 function autoWin() {
   const g = S.game;
-  if (!hote() || !g || g.ended || !g.suggest || S.screen !== 'game' || S.ui.dialog || S.ui.pick || g.prompts.some(p => p.type === 'chasseur') || cartesAttendues(g) || g.suggestOff === winSig(g)) return;
-  g.prompts = []; // plus besoin d'un nouveau Capitaine
+  if (!hote() || !g || g.ended || !g.suggest || !(S.screen === 'game' || g.auto) || g.prompts.some(p => p.type === 'chasseur') || g.suggestOff === winSig(g)) return;
+  if (!g.finAt) {
+    g.prompts = []; S.ui.pick = null; // plus besoin d'un nouveau Capitaine
+    if (g.reveal && g.reveal.cards.some(c => !c.up && !c.hid)) { tournerRestantes(g); Audio2.cue('mort'); }
+    g.finAt = Date.now() + (g.reveal && g.reveal.cards.length ? FIN_MS : 1500);
+    Store.save(); publierBientot(); render();
+  }
+  const reste = g.finAt - Date.now();
+  if (reste > 0) return autoWinSoon(reste + 20);
   endGame(g.suggest.winner);
 }
-A.notOver = () => { const g = S.game; if (!g) return; g.ended = null; g.suggestOff = winSig(g); g.suggest = null; go('game'); changed(); };
+A.notOver = () => { const g = S.game; if (!g) return; clearTimeout(autoWinT); g.ended = null; g.finAt = null; g.suggestOff = winSig(g); g.suggest = null; if (!g.auto) go('game'); changed(); };
 function endGame(w) {
   const g = S.game;
-  g.ended = { winner: w, at: Date.now() }; S.ui.dialog = null;
-  Audio2.cue('victoire'); changed(); go('end');
+  tournerRestantes(g);
+  g.ended = { winner: w, at: Date.now(), text: g.suggest && g.suggest.winner === w ? g.suggest.text : '' }; g.finAt = null; S.ui.dialog = null;
+  Audio2.cue('victoire'); changed(); go(g.auto ? 'joueur' : 'end');
 }
 A.confirmWin = d => endGame(d.w);
 
@@ -3520,7 +3544,7 @@ function viewJoueur() {
   const p = OL.pub; if (!p) return `<div class="screen"><div class="tv"><div class="emblem big">${icon('wolf-howl')}</div><div class="occupe">Le village apparaît…</div></div></div>`;
   const moi = moiPub(), pr = OL.priv && OL.priv.g === p.gid ? OL.priv : null;
   const chip = p.phase === 'jeu' ? phaseLabel(p.nuit, p.sec) : { ic: 'campfire', t: p.phase === 'fin' ? 'Fin' : 'Salon' };
-  const c = p.phase === 'fin' ? { corps: `<div class="end">${finHtml(p.gagnant, `${p.village} · ${plural(p.nuits, 'nuit', 'nuits')}`, p.seats, p.pactes, moi ? moi.n : 0)}<p class="attente">Le narrateur prépare la suite.</p></div>` }
+  const c = p.phase === 'fin' ? { corps: `<div class="end">${finHtml(p.gagnant, `${p.village} · ${plural(p.nuits, 'nuit', 'nuits')}`, p.seats, p.pactes, moi ? moi.n : 0, p.raison)}<p class="attente">Le narrateur prépare la suite.</p></div>` }
     : p.phase === 'salon' || p.present ? salonJoueur(p) : jeuJoueur(p, moi, pr);
   return `<div class="jr"><header class="topbar"><span class="village">${esc(p.village)}</span><span class="phase-chip">${icon(chip.ic)}${esc(chip.t)}</span>${reseauHtml()}<span class="spacer"></span>
       <button class="iconbtn" data-a="voirRoles" aria-label="Rôles de la partie">${icon('scroll-unfurled')}</button><button class="iconbtn" data-a="menuJoueur" aria-label="Menu">${icon('hamburger-menu')}</button></header>

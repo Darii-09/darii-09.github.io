@@ -332,15 +332,15 @@ function viewPresent() {
 function viewEnd() {
   const g = S.game; if (!g || !g.ended) return viewSalon();
   return `<div class="screen" data-keep-scroll="fin"><div class="end">
-    ${finHtml(g.ended.winner, `${S.soiree ? S.soiree.village : ''} · ${plural(g.night, 'nuit', 'nuits')}`, makePub().seats, evPactes(g))}
+    ${finHtml(g.ended.winner, `${S.soiree ? S.soiree.village : ''} · ${plural(g.night, 'nuit', 'nuits')}`, makePub().seats, evPactes(g), 0, g.ended.text)}
     <div class="row centre"><button class="btn small ghost" data-a="notOver">${icon('anticlockwise-rotation')}Ce n’est pas fini</button><button class="btn small" data-a="compSave">${icon('save')}Enregistrer la compo</button></div>
     <div class="row centre"><button class="btn primary big" data-a="versSalonOk">${icon('cycle')}Nouvelle partie</button><button class="btn" data-a="endSoiree">${icon('exit-door')}Terminer la soirée</button></div>
   </div></div>`;
 }
 // Même écran pour le narrateur et les joueurs : tous les rôles sont révélés
-function finHtml(w, sous, seats, pactes, moi) {
+function finHtml(w, sous, seats, pactes, moi, raison) {
   return `<div class="crown">${icon(w === 'loups' ? 'wolf-howl' : w === 'egalite' ? 'tombstone' : 'crown')}</div>
-    <h1>${esc(titreFin(w))}</h1><p>${esc(sous)}</p>
+    <h1>${esc(titreFin(w))}</h1>${raison ? `<div class="raison">${esc(raison)}</div>` : ''}<p>${esc(sous)}</p>
     <div class="fin-roles">${seats.map(x => `<div class="fin-role ${x.a ? '' : 'mort'} ${x.n === moi ? 'moi' : ''}">${roleArt(x.r)}<span><b>${esc(x.name)}</b>${esc(roleName(x.r))}${x.w && !WOLF_ROLES.has(x.r) ? ' (devenu loup)' : ''}${x.l ? ` ${icon('hearts')}` : ''}</span>${x.a ? '' : icon('tombstone', 'ptombe')}</div>`).join('')}</div>
     ${pactes && pactes.length ? `<div class="panel ev-end"><b>${icon('devil-mask')} Pacte avec le Diable</b>${pactes.map(l => `<div>${esc(l)}</div>`).join('')}</div>` : ''}`;
 }

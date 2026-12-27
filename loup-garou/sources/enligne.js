@@ -71,7 +71,7 @@ async function reprendre(sess) {
     S.ui.occupe = null;
     if (sess.role === 'hote' && info.hote === moi && S.soiree && S.soiree.code === sess.code) {
       entrer('hote', sess.code, '', moi);
-      return go(S.game ? (S.game.ended ? 'end' : 'game') : 'salon');
+      go(S.game ? (S.game.ended ? 'end' : 'game') : 'salon'); return autoWinSoon();
     }
     if (sess.role === 'invite' && info.hote && info.joueurs[moi]) { entrer('invite', sess.code, sess.nom, moi); OL.envoi = sess.envoi || {}; return go('joueur'); }
     ecrire(KEY_OL, null); if (sess.role === 'hote') Store.oublier();
@@ -188,7 +188,7 @@ function makePub() {
     if (fin && isWolf(x)) o.w = 1; if (fin && x.lover) o.l = 1;
     return o;
   });
-  if (fin) { pub.sec = 'jour'; pub.pas = 'fin'; pub.gagnant = g.ended.winner; pub.titre = titreFin(g.ended.winner); pub.nuits = g.night; pub.pactes = evPactes(g); return pub; }
+  if (fin) { pub.sec = 'jour'; pub.pas = 'fin'; pub.gagnant = g.ended.winner; pub.titre = titreFin(g.ended.winner); pub.nuits = g.night; pub.pactes = evPactes(g); pub.raison = g.ended.text || ''; return pub; }
   const s = currentStep();
   Object.assign(pub, { sec: s.sec, pas: s.key, type: s.type, nuit: g.night });
   if (g.powersLost) pub.perdus = 1;

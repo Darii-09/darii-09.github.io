@@ -24,6 +24,7 @@ function enterStep(key) {
 }
 function goStep(delta, force) {
   const g = S.game, st = stepsNow(), idx = st.findIndex(x => x.key === g.stepKey), cur = st[idx];
+  if (delta > 0 && g.finAt && g.suggest) return endGame(g.suggest.winner); // inutile d'attendre
   if (delta < 0) { if (idx > 0) enterStep(st[idx - 1].key); return changed(); }
   const block = blockNext(cur);
   if (block) return toast(block);
@@ -123,13 +124,11 @@ function viewUndoBtn() {
 A.stopSfx = () => { Audio2.play('__stop'); toast('Bruitage coupé.'); };
 
 /* ───────── Victoire ───────── */
-const cartesAttendues = g => !!(g.reveal && g.reveal.cards.some(c => !c.up && !c.hid));
+const FIN_MS = 4000; // le temps que tout le monde voie les derniers morts
 function viewBanner(g) {
   if (!g.suggest) return '';
-  const w = titreFin(g.suggest.winner);
   const tir = g.prompts.some(p => p.type === 'chasseur');
-  if (cartesAttendues(g) || tir) return `<div class="banner">${icon('crown', 'gold')}<span class="t"><b>${esc(w)}.</b> ${tir ? 'Termine l’action en attente.' : 'Retourne les cartes pour finir la partie.'}</span></div>`;
-  return '';
+  return `<div class="banner">${icon('crown', 'gold')}<span class="t"><b>${esc(titreFin(g.suggest.winner))}.</b> ${tir ? 'Le Chasseur tire d’abord : son tir peut tout changer.' : 'La partie se termine toute seule…'}</span>${g.finAt ? `<button class="btn small" data-a="notOver">Ce n’est pas fini</button>` : ''}</div>`;
 }
 function winSig(g) { return g.seats.map(s => s.alive ? 1 : 0).join(''); }
 function checkWin() {
@@ -137,21 +136,31 @@ function checkWin() {
   if (g.suggest && g.suggest.winner === 'ange') return; // l'Ange a déjà gagné
   const r = checkVictory(g);
   g.suggest = r && g.suggestOff === winSig(g) ? null : r;
+  if (!g.suggest) g.finAt = null;
 }
-// La partie se termine toute seule, une fois les cartes retournées et les réactions réglées
+/* Dès qu'une victoire est sûre, l'appli retourne les dernières cartes, laisse voir les morts, puis finit la partie.
+   Seul le tir du Chasseur la retient, car il peut changer le gagnant. */
 let autoWinT = null;
-function autoWinSoon() { clearTimeout(autoWinT); autoWinT = setTimeout(autoWin, 0); }
+function autoWinSoon(ms) { clearTimeout(autoWinT); autoWinT = setTimeout(autoWin, ms || 0); }
 function autoWin() {
   const g = S.game;
-  if (!hote() || !g || g.ended || !g.suggest || S.screen !== 'game' || S.ui.dialog || S.ui.pick || g.prompts.some(p => p.type === 'chasseur') || cartesAttendues(g) || g.suggestOff === winSig(g)) return;
-  g.prompts = []; // plus besoin d'un nouveau Capitaine
+  if (!hote() || !g || g.ended || !g.suggest || !(S.screen === 'game' || g.auto) || g.prompts.some(p => p.type === 'chasseur') || g.suggestOff === winSig(g)) return;
+  if (!g.finAt) {
+    g.prompts = []; S.ui.pick = null; // plus besoin d'un nouveau Capitaine
+    if (g.reveal && g.reveal.cards.some(c => !c.up && !c.hid)) { tournerRestantes(g); Audio2.cue('mort'); }
+    g.finAt = Date.now() + (g.reveal && g.reveal.cards.length ? FIN_MS : 1500);
+    Store.save(); publierBientot(); render();
+  }
+  const reste = g.finAt - Date.now();
+  if (reste > 0) return autoWinSoon(reste + 20);
   endGame(g.suggest.winner);
 }
-A.notOver = () => { const g = S.game; if (!g) return; g.ended = null; g.suggestOff = winSig(g); g.suggest = null; go('game'); changed(); };
+A.notOver = () => { const g = S.game; if (!g) return; clearTimeout(autoWinT); g.ended = null; g.finAt = null; g.suggestOff = winSig(g); g.suggest = null; if (!g.auto) go('game'); changed(); };
 function endGame(w) {
   const g = S.game;
-  g.ended = { winner: w, at: Date.now() }; S.ui.dialog = null;
-  Audio2.cue('victoire'); changed(); go('end');
+  tournerRestantes(g);
+  g.ended = { winner: w, at: Date.now(), text: g.suggest && g.suggest.winner === w ? g.suggest.text : '' }; g.finAt = null; S.ui.dialog = null;
+  Audio2.cue('victoire'); changed(); go(g.auto ? 'joueur' : 'end');
 }
 A.confirmWin = d => endGame(d.w);
 
