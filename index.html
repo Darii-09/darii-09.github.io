@@ -96,7 +96,7 @@ a.boite:active { transform: rotate(0deg) scale(.985) !important; }
 .loup h2 { font: 900 clamp(31px, 9vw, 40px)/1.05 Cinzel, Georgia, serif; color: #8e1a20; }
 .loup p { font: 500 17px/1.45 Lora, Georgia, serif; color: #3a251a; }
 .griffes { width: 74px; height: 46px; }
-.bientot { padding: 7px 12px 6px; border: 2.5px solid #8e1a20; border-radius: 4px; color: #8e1a20; font: 800 19px/1 var(--f-bouton); letter-spacing: .08em; text-transform: uppercase; transform: rotate(-4deg); }
+.loup .jouer { background: #8e1a20; color: #f6ecd2; }
 
 @media (prefers-reduced-motion: reduce) { .boite { animation: none; transition: none; } }
 </style>
@@ -110,7 +110,7 @@ a.boite:active { transform: rotate(0deg) scale(.985) !important; }
 
   <form id="rejoindre" autocomplete="off">
     <label for="code">J'ai un code</label>
-    <input id="code" name="code" maxlength="4" placeholder="ABCD" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="erreur">
+    <input id="code" name="code" maxlength="5" placeholder="ABCDE" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="erreur">
     <button>Rejoindre</button>
     <p id="erreur" role="alert"></p>
   </form>
@@ -125,12 +125,12 @@ a.boite:active { transform: rotate(0deg) scale(.985) !important; }
       </a>
     </li>
     <li>
-      <article class="boite loup">
+      <a class="boite loup" href="loup-garou/">
         <svg class="griffes" viewBox="0 0 74 46" aria-hidden="true"><path fill="#8e1a20" d="M9 2c5 13 5 27-3 42 1-15 1-28 3-42zM27 0c6 15 6 31-3 46 1-17 1-31 3-46zM46 1c6 14 5 29-3 44 1-16 1-30 3-44zM64 4c4 12 4 24-3 36 1-13 1-24 3-36z"/></svg>
         <h2>Loup-Garou</h2>
-        <p>La nuit tombe sur le village, avec ou sans narrateur. Chacun son rôle sur son téléphone.</p>
-        <span class="bas"><span class="joueurs">5 à 24 joueurs</span><span class="bientot">Bientôt</span></span>
-      </article>
+        <p>La nuit tombe sur le village. Un narrateur raconte, chacun a son rôle sur son téléphone.</p>
+        <span class="bas"><span class="joueurs">5 à 24 joueurs</span><span class="jouer">Jouer</span></span>
+      </a>
     </li>
   </ul>
 </main>
@@ -142,8 +142,9 @@ a.boite:active { transform: rotate(0deg) scale(.985) !important; }
   f.addEventListener('submit', function (ev) {
     ev.preventDefault();
     var code = c.value.toUpperCase().replace(/[^A-Z]/g, '');
-    if (code.length !== 4) { e.textContent = 'Un code de partie a 4 lettres.'; c.focus(); return; }
-    location.href = 'infiltres/#' + code;
+    // Infiltrés : 4 lettres. Loup-Garou : 5 lettres.
+    if (code.length !== 4 && code.length !== 5) { e.textContent = 'Un code a 4 lettres pour Infiltrés, 5 pour le Loup-Garou.'; c.focus(); return; }
+    location.href = (code.length === 4 ? 'infiltres/#' : 'loup-garou/#') + code;
   });
 })();
 </script>

@@ -1,0 +1,193 @@
+/* ═════════ L'écran d'un joueur ═════════ */
+const moiPub = () => { const p = OL.pub; return p && p.seats ? p.seats.find(x => x.id === OL.uid) : null; };
+const nomPub = n => { const x = OL.pub.seats.find(y => y.n === n); return x ? x.name : '?'; };
+const listePub = L => { const t = L.map(nomPub); return t.length < 2 ? t.join('') : t.slice(0, -1).join(', ') + ' et ' + t[t.length - 1]; };
+const local = t => t - (window.Net ? Net.decalage() : 0); // heure du serveur → heure de ce téléphone
+
+/* ───────── Ma carte ───────── */
+// Même contenu pour le téléphone du joueur et pour l'appareil du narrateur (joueur sans téléphone)
+function maCarteHtml(p, nom) {
+  const r = ROLE[p.r], L = [], et = a => a.map(nom).join(', ');
+  if (p.inf) L.push(['werewolf', 'Tu as été infecté : tu es maintenant un Loup-Garou. Tu gardes ton pouvoir et tu te réveilles avec les loups.']);
+  if (p.conv) L.push(['wolf-head', 'Ton modèle est mort : tu es maintenant un Loup-Garou. Tu te réveilles avec les loups.']);
+  if (p.vol) L.push(['robber-mask', 'Tu as échangé ta carte de Voleur contre celle-ci.']);
+  if (p.cl != null) L.push([p.cl ? 'wolf-head' : 'farmer', p.cl ? 'Tu as choisi le camp des loups.' : 'Tu as choisi le camp du village.']);
+  if (p.meute && p.meute.length) L.push(['wolf-howl', `Les autres loups : ${et(p.meute)}.`]);
+  if (p.meute && !p.meute.length) L.push(['wolf-howl', 'Tu es le seul loup.']);
+  if (p.fam && p.fam.length) L.push(['two-shadows', `${p.r === 'soeurs' ? 'Ta sœur' : 'Tes frères'} : ${et(p.fam)}.`]);
+  if (p.amour) L.push(['hearts', `Tu es amoureux de ${nom(p.amour)}. Si l’un de vous meurt, l’autre meurt aussi.`]);
+  if (p.charme) L.push(['musical-notes', p.charme.length ? `Tu es charmé, avec ${et(p.charme)}.` : 'Tu es charmé.']);
+  if (p.mod) L.push(['paw-print', `Ton modèle : ${nom(p.mod)}.`]);
+  if (p.pow) L.push(['drama-masks', p.pow.length ? `Pouvoirs qui te restent : ${p.pow.map(roleName).join(', ')}.` : 'Tu as utilisé tous tes pouvoirs.']);
+  (p.vu || []).forEach(v => L.push(v.k === 'v' ? ['crystal-ball', `Nuit ${v.t} : ${nom(v.n)} est ${roleFull(v.r)}.`] : v.k === 'r' ? ['fox-head', `Nuit ${v.t} : ${et(v.L)}, ${v.ok ? 'il y a un loup parmi eux' : 'aucun loup'}.`] : ['chef-toque', `Nuit ${v.t} : ${v.p > 1 ? v.p + ' paires' : v.p + ' paire'} de loups côte à côte.`]));
+  return `<div class="ma-carte">${gameCard(p.r, { size: 'lg' })}<div class="ma-carte-txt"><div class="present-camp">${esc(campLabel(r))}</div>
+    ${L.map(x => `<div class="sais">${icon(x[0])}<span>${esc(x[1])}</span></div>`).join('')}<p>${esc(ROLE_LONG[p.r] || r.desc)}</p></div></div>`;
+}
+function carteCachee(p) {
+  return `<div class="tient" data-tient="1" role="button" tabindex="0" aria-label="Maintenir pour voir ta carte"><div class="dos">${icon('wolf-howl')}<b>Maintiens le doigt pour voir ta carte</b><span>Relâche, et elle se cache.</span></div><div class="front">${maCarteHtml(p, nomPub)}</div></div>`;
+}
+// Maintenir pour lire : rien ne se redessine pendant ce temps, et tout se cache au moindre relâchement
+function lacher() { if (!S.ui.tient) return; S.ui.tient = false; document.querySelectorAll('.tient.vue').forEach(e => e.classList.remove('vue')); if (S.ui.enRetard) { S.ui.enRetard = false; } render(); }
+function tenir(el) { S.ui.tient = true; S.ui.aVu = true; el.classList.add('vue'); const b = document.querySelector('[data-a="carteVue"]'); if (b) b.disabled = false; }
+document.addEventListener('pointerdown', e => { const el = e.target.closest('[data-tient]'); if (el && e.button === 0) tenir(el); });
+for (const t of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(t, lacher);
+document.addEventListener('visibilitychange', () => { if (document.hidden) lacher(); });
+document.addEventListener('keydown', e => { const el = e.target.closest && e.target.closest('[data-tient]'); if (el && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); if (!S.ui.tient) tenir(el); } });
+document.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') lacher(); });
+
+/* ───────── Le cercle vu par les joueurs ───────── */
+function rondPub(opt) {
+  opt = opt || {};
+  const p = OL.pub, seats = p.seats || (p.roster || []).map((x, i) => ({ id: x.id, n: i + 1, name: x.name, a: 1 })), v = p.vote, badge = opt.badge || {};
+  return rondHtml(seats.map(x => {
+    const cache = p.rev && p.rev.cards.find(c => c.n === x.n && !c.u && !c.h), choix = opt.cands && opt.cands.includes(x.n);
+    const m = [];
+    if (x.c) m.push(icon('crown', 'or')); if (x.g != null) m.push(icon(x.g ? 'sun' : 'moon')); if (x.i) m.push(icon('jester-hat'));
+    if (v && v.stage === 'ouvert' && v.fait.includes(x.n)) m.push(icon('check-mark', 'ok'));
+    const zoo = seats.length <= 12 && p.ev && p.ev.zoo && x.a && p.ev.zoo[x.n];
+    const corps = x.a ? (x.r ? roleArt(x.r, 'rond') : personne(x.n)) : x.r && !cache ? `${roleArt(x.r, 'rond')}${tombSvg()}` : tombSvg();
+    return { n: x.n, name: x.id === OL.uid ? 'Toi' : x.name, dit: x.name + (x.a ? '' : ', mort') + (x.r && !cache ? ', ' + roleName(x.r) : ''),
+      cls: [x.a ? '' : 'mort', x.id === OL.uid ? 'moi' : '', choix ? 'choix' : opt.cands ? 'terne' : '', OL.sel === x.n && opt.cands ? 'pris' : ''].join(' '),
+      dedans: corps, sous: (m.length ? `<span class="marques">${m.join('')}</span>` : '') + (badge[x.n] ? `<span class="badge-voix">${badge[x.n]}</span>` : '') + (zoo ? `<span class="zoo">${esc(zoo)}</span>` : ''),
+      act: choix ? `data-a="choisir" data-n="${x.n}"` : '' };
+  }), opt);
+}
+A.choisir = d => { OL.sel = OL.sel === +d.n ? null : +d.n; render(); };
+
+/* ───────── L'écran ───────── */
+function viewJoueur() {
+  const p = OL.pub; if (!p) return `<div class="screen"><div class="tv"><div class="emblem big">${icon('wolf-howl')}</div><div class="occupe">Le village apparaît…</div></div></div>`;
+  const moi = moiPub(), pr = OL.priv && OL.priv.g === p.gid ? OL.priv : null;
+  const chip = p.phase === 'jeu' ? phaseLabel(p.nuit, p.sec) : { ic: 'campfire', t: p.phase === 'fin' ? 'Fin' : 'Salon' };
+  const c = p.phase === 'fin' ? { corps: `<div class="end">${finHtml(p.gagnant, `${p.village} · ${plural(p.nuits, 'nuit', 'nuits')}`, p.seats, p.pactes, moi ? moi.n : 0)}<p class="attente">Le narrateur prépare la suite.</p></div>` }
+    : p.phase === 'salon' || p.present ? salonJoueur(p) : jeuJoueur(p, moi, pr);
+  return `<div class="jr"><header class="topbar"><span class="village">${esc(p.village)}</span><span class="phase-chip">${icon(chip.ic)}${esc(chip.t)}</span>${reseauHtml()}<span class="spacer"></span>
+      <button class="iconbtn" data-a="voirRoles" aria-label="Rôles de la partie">${icon('scroll-unfurled')}</button><button class="iconbtn" data-a="menuJoueur" aria-label="Menu">${icon('hamburger-menu')}</button></header>
+    ${p.annonce && S.ui.annonceVue !== p.annonce.id ? `<button class="banner" data-a="annonceVue" data-id="${esc(p.annonce.id)}">${icon('scroll-unfurled', 'gold')}<span class="t">${esc(p.annonce.txt)}</span></button>` : ''}
+    <main class="jr-scroll" data-keep-scroll="joueur">${c.corps}</main>
+    ${c.bas ? `<footer class="jr-bas">${c.bas}</footer>` : ''}
+    ${S.ui.carte && pr ? feuilleCarte(pr) : ''}</div>`;
+}
+A.annonceVue = d => { S.ui.annonceVue = d.id; render(); };
+const tete = (t, s) => `<div class="jr-tete"><h1>${esc(t)}</h1>${s ? `<p>${esc(s)}</p>` : ''}</div>`;
+const modeHtml = p => { const m = MODES.find(x => x.id === p.mode); return m ? `<div class="info">${icon(p.mode === 'clair' ? 'sun' : p.mode === 'obscur' ? 'moon' : 'candle-flame')} <b>${m.nom}.</b> ${m.d}</div>` : ''; };
+const rolesTries = comp => Object.keys(comp).sort((a, b) => ROLES.indexOf(ROLE[a]) - ROLES.indexOf(ROLE[b]));
+function rolesChips(p) { return `<div class="chips centre">${rolesTries(p.comp).map(id => `<button class="chip mini" data-a="voirRole" data-r="${id}">${roleArt(id)}${esc(roleName(id))}${p.comp[id] > 1 ? ` <span class="n">× ${p.comp[id]}</span>` : ''}</button>`).join('')}</div>`; }
+function salonJoueur(p) {
+  if (p.present) return { corps: `<div class="jr-tete"><p>Rôle ${p.present.i} sur ${p.present.t}</p></div>${presentHtml(p.present.r, p.present.n)}` };
+  return { corps: `${tete('Bienvenue', `Tu es dans le village, ${OL.nom}. Le narrateur prépare la partie.`)}${rondPub()}<h2 class="jr-h">Rôles prévus</h2>${rolesChips(p)}${modeHtml(p)}` };
+}
+function jeuJoueur(p, moi, pr) {
+  const carteBtn = `<button class="btn" data-a="ouvrirCarte">${icon('card-play')}Ma carte</button>`;
+  if (!moi) return { corps: `${tete(p.titre, 'La partie a commencé sans toi. Tu joueras la prochaine.')}${rondPub()}` };
+  if (p.type === 'dist') {
+    if (!pr) return { corps: tete('Ta carte', 'On te distribue une carte…') };
+    const vu = p.vus.includes(moi.n) || OL.envoi.vu === p.gid;
+    return { corps: `${tete('Ta carte', vu ? 'Tu l’as vue. Garde le secret.' : 'Regarde ton rôle en cachette.')}${carteCachee(pr)}${moi.g != null ? `<div class="info">Tu es dans le groupe <b>${GROUPES[moi.g]}</b> ${icon(moi.g ? 'sun' : 'moon')}, visible de tous.</div>` : ''}<p class="attente">${p.vus.length} / ${p.seats.length} prêts</p>`,
+      bas: vu ? '' : `<button class="btn primary big" data-a="carteVue" ${S.ui.aVu ? '' : 'disabled'}>${icon('check-mark')}J’ai vu ma carte</button>` };
+  }
+  if (pr && pr.choix) return choixJoueur(p, moi, pr.choix);
+  const mort = !moi.a;
+  if (p.sec === 'nuit') {
+    if (pr && pr.vision) return { corps: `${tete('Ce que tu vois', nomPub(pr.vision.n))}<div class="jr-centre">${gameCard(pr.vision.r, { size: 'lg' })}</div>` };
+    const ap = mort && p.appel;
+    return { corps: `<div class="jr-nuit">${ap ? gameCard(ap.r || null, { name: ap.nom, icon: ap.ic, size: 'md' }) : `<div class="lune">${icon('wolf-howl')}</div>`}${tete('Nuit ' + p.nuit, mort ? 'Tu es mort. Regarde sans rien dire.' : 'Pose ton téléphone et ferme les yeux.')}</div>` };
+  }
+  let h = '', bas = carteBtn, rond = null;
+  if (p.rev && (p.type === 'dawn' || p.type === 'vote' || p.type === 'event')) h += revelation(p);
+  if (p.type === 'ours') h += `<div class="jr-centre"><div class="gros-ico ${p.ours ? 'ours' : ''}">${icon('bear-head')}</div></div>`;
+  if (p.somna) h += `<div class="jr-centre">${gameCard(p.somna, { size: 'md' })}</div>`;
+  if (p.esprit) h += `<div class="esprit"><p>${p.esprit.n === moi.n ? 'Tu es le Spirite : lis la question à voix haute.' : `${esc(nomPub(p.esprit.n))} est le Spirite et demande :`}</p><blockquote>« ${esc(p.esprit.q)} »</blockquote>${p.esprit.r != null ? `<div class="grand-oui">${p.esprit.r ? 'Oui' : 'Non'}</div>` : ''}</div>`;
+  if (p.ev) h += evJoueur(p, moi);
+  if (p.chrono) { const l = chronoPub(p); h += `<div class="jr-chrono ${l < 15000 ? 'low' : ''}" id="jrChrono">${fmtTime(l)}</div>`; }
+  if (p.vote) { const x = voteJoueur(p, moi); h += x.h; rond = x.rond; if (x.bas) bas = x.bas + (x.seul ? '' : carteBtn); }
+  if (p.type === 'dawn' && p.seats && ['ipdl', 'enfant', 'voleur', 'cupidon', 'flute', 'soeurs', 'freres'].some(k => p.comp[k]) && !mort) h += `<div class="info">Pense à regarder ta carte : elle a peut-être changé.</div>`;
+  if (p.perdus) h += `<div class="info">${icon('broken-heart')} Les villageois n’ont plus leurs pouvoirs.</div>`;
+  const vivants = p.seats.filter(x => x.a).length;
+  return { corps: `${tete(p.titre, mort ? (p.sous || 'Tu es mort : tu regardes, sans donner d’indice.') : p.sous)}${h}${rond || rondPub()}<p class="attente">${plural(vivants, 'habitant en vie', 'habitants en vie')}${mort ? ' · tu es mort' : ''}</p>`, bas };
+}
+function choixJoueur(p, moi, c) {
+  const L = p.seats.filter(x => x.a && x.n !== moi.n).map(x => x.n), fait = OL.envoi.choix && OL.envoi.choix.id === c.id, h = c.k === 'chasseur';
+  if (fait) return { corps: `${tete('C’est noté', `Tu as choisi ${nomPub(OL.envoi.choix.t)}. Le narrateur s’occupe de la suite.`)}${rondPub()}` };
+  return { corps: `${tete(h ? 'Tu es mort' : 'Ton successeur', h ? 'Tu es le Chasseur : sur qui tires-tu ?' : 'Tu étais Capitaine : choisis qui prend ta place.')}${rondPub({ cands: L })}`,
+    bas: `<button class="btn primary big" data-a="envoyerChoix" data-id="${c.id}" ${OL.sel ? '' : 'disabled'}>${icon(h ? 'crossbow' : 'crown')}${OL.sel ? (h ? 'Tirer sur ' : 'Nommer ') + esc(nomPub(OL.sel)) : 'Touche quelqu’un'}</button>` };
+}
+A.envoyerChoix = d => { if (OL.sel) { const t = OL.sel; OL.sel = null; envoyer({ choix: { id: d.id, t } }); } };
+A.carteVue = () => { S.ui.aVu = false; envoyer({ vu: OL.pub.gid }); };
+A.ouvrirCarte = () => { S.ui.carte = true; render(); };
+A.fermerCarte = () => { S.ui.carte = false; render(); };
+function feuilleCarte(pr) {
+  return `<div class="overlay" data-a="fermerCarte" data-self="1"><div class="feuille" role="dialog" aria-modal="true" aria-label="Ma carte">${carteCachee(pr)}
+    ${pr.juge ? `<button class="btn small ghost" data-a="demanderVote" data-id="${pr.juge}">Demander un 2e vote</button>` : ''}<button class="btn" data-a="fermerCarte">Fermer</button></div></div>`;
+}
+A.demanderVote = d => { S.ui.carte = false; envoyer({ juge: d.id }); toast('C’est demandé. Il y aura un 2e vote.'); };
+
+/* ───────── Votes ───────── */
+function voteJoueur(p, moi) {
+  const v = p.vote, elim = v.kind === 'elim';
+  if (p.coin) {
+    const st = local(p.coin.t);
+    return { h: `<p class="attente">Une pièce décide du sort de ${esc(nomPub(p.coin.n))}.</p>${coinHtml(p.coin.res, COIN_FACES.vote, st)}`, rond: null };
+  }
+  if (v.stage === 'attente') {
+    if (!p.eclair) return { h: `<div class="info">Vote éclair : le compte à rebours va partir.</div>`, rond: null };
+    return { h: `<div class="ev-eclair" id="jrEclair">${eclairLabel(maintenant() - p.eclair)}</div>`, rond: null };
+  }
+  if (v.stage === 'clos') {
+    const b = {}; v.voix.forEach(([n, x]) => { b[n] = x; });
+    const dit = !v.voix.length ? 'Aucune voix.' : v.bouc ? `Égalité : le Bouc émissaire est désigné, c’est ${nomPub(v.elu)}.` : v.ega && !v.elu ? `Égalité entre ${listePub(v.ega)}.` : v.elu ? (elim ? `${v.ega ? 'Égalité : ' : ''}${nomPub(v.elu)} est désigné.` : `${nomPub(v.elu)} est élu Capitaine.`) : '';
+    return { h: `${v.b.length ? `<div class="task"><div class="tt">${icon('vote')}${esc(dit)}</div>${voixHtml(nomPub, v.voix, v.b, v.corb, v.cap, v.kind)}</div>` : ''}`, rond: rondPub({ badge: b }) };
+  }
+  const ec = p.eclair ? `<div class="ev-eclair go" id="jrEclair">${eclairLabel(maintenant() - p.eclair)}</div>` : '';
+  const compte = `<p class="attente">${v.fait.length} / ${v.voters.length} ont voté${v.tour > 1 && v.cands.length < p.seats.filter(x => x.a).length ? ` · entre ${esc(listePub(v.cands))}` : ''}</p>`;
+  if (!v.voters.includes(moi.n)) return { h: ec + (moi.a ? `<div class="info">${moi.i ? 'L’Idiot du village ne vote plus.' : 'Le Bouc émissaire ne t’a pas donné le droit de voter aujourd’hui.'}</div>` : '') + compte };
+  const mien = OL.envoi.vote && OL.envoi.vote.id === v.id ? OL.envoi.vote.t : null;
+  if (mien != null && OL.change !== v.id) return { h: `${ec}<div class="info">${icon('check-mark')} ${mien ? `Tu votes ${elim ? 'contre' : 'pour'} <b>${esc(mien === moi.n ? 'toi' : nomPub(mien))}</b>.` : 'Tu votes blanc.'} <button class="lien" data-a="changerVote" data-id="${v.id}">Changer</button></div>${compte}` };
+  const L = v.cands.filter(n => !elim || n !== moi.n);
+  return { h: ec + compte, rond: rondPub({ cands: L }), seul: true,
+    bas: `<button class="btn primary big" data-a="voter" data-id="${v.id}" ${OL.sel ? '' : 'disabled'}>${icon('vote')}${OL.sel ? `Voter ${elim ? 'contre' : 'pour'} ${esc(OL.sel === moi.n ? 'toi' : nomPub(OL.sel))}` : 'Touche quelqu’un'}</button><button class="btn small ghost" data-a="voterBlanc" data-id="${v.id}">Blanc</button><button class="btn small ghost" data-a="ouvrirCarte" aria-label="Ma carte">${icon('card-play')}</button>` };
+}
+A.voter = d => { if (OL.sel) { const t = OL.sel; OL.sel = null; OL.change = null; envoyer({ vote: { id: d.id, t } }); } };
+A.voterBlanc = d => { OL.sel = null; OL.change = null; envoyer({ vote: { id: d.id, t: 0 } }); };
+A.changerVote = d => { OL.change = d.id; render(); };
+
+/* ───────── Morts, événements ───────── */
+function revelation(p) {
+  if (p.rev.idiot) return `<div class="tv-cards"><div class="mort-carte">${gameCard('idiot', { size: 'md' })}<b>${esc(nomPub(p.rev.cards[0].n))}</b><span>survit, mais ne votera plus</span></div></div>`;
+  return `<div class="tv-cards">${p.rev.cards.map(c => {
+    if (c.h) return `<div class="mort-carte"><div class="tombe">${tombSvg()}</div><b>${esc(nomPub(c.n))}</b><span>rôle secret</span></div>`;
+    const key = p.rev.id + ':' + c.n, vu = S.vues && S.vues[key];
+    return `<div class="mort-carte"><div class="flip3d ${c.u && vu ? 'up' : ''}" data-flipkey="${key}" data-want="${c.u ? 1 : 0}"><div class="face back"><div class="cardback">${icon('wolf-howl')}</div></div><div class="face front">${c.u ? gameCard(c.r, { size: 'md' }) : ''}</div></div><b>${esc(nomPub(c.n))}</b>${c.u ? `<span>${esc(roleFull(c.r))}</span>` : ''}</div>`;
+  }).join('')}</div>`;
+}
+function evJoueur(p, moi) {
+  const e = p.ev; let h = '';
+  if (e.carte) {
+    h += evCardHtml(e.id, local(e.t), 'ipad');
+    if (e.potion) {
+      const P = e.potion;
+      h += `<div class="info">${P.f === moi.n ? '<b>Tu trouves la potion !</b> Bois-la, ou donne-la à quelqu’un.' : `<b>${esc(nomPub(P.f))}</b> trouve la potion.`}${P.b && P.b !== P.f ? ` ${P.b === moi.n ? '<b>Tu dois la boire.</b>' : `<b>${esc(nomPub(P.b))}</b> doit la boire.`}` : ''}</div>`;
+      if (P.coin) h += coinHtml(P.coin.res, COIN_FACES.potion, local(P.coin.t));
+    }
+  } else h += `<div class="chips centre"><span class="evtag">${icon(EVENT[e.id].icon)}${esc(EVENT[e.id].title)}</span></div>`;
+  if (e.zoo && e.zoo[moi.n] && moi.a) h += `<div class="info">Ton animal : <b>${esc(e.zoo[moi.n])}</b>. Fais son cri avant de parler.</div>`;
+  if (e.zoo && e.carte && p.seats.length > 12) h += `<div class="chips centre">${p.seats.filter(x => x.a && e.zoo[x.n]).map(x => `<span class="chip mini">${esc(x.name)} <span class="n">${esc(e.zoo[x.n])}</span></span>`).join('')}</div>`;
+  if (e.immune) h += `<div class="info">${icon('standing-potion')} <b>${esc(nomPub(e.immune))}</b> ne peut pas être éliminé aujourd’hui.</div>`;
+  return h;
+}
+
+/* ───────── Compteurs ───────── */
+function chronoPub(p) { return p.chrono.fin ? Math.max(0, p.chrono.fin - maintenant()) : p.chrono.reste; }
+function joueurBouge() { const p = OL.pub; return !!(p && p.phase === 'jeu' && ((p.chrono && p.chrono.fin) || (p.eclair && p.vote && p.vote.stage !== 'clos'))); }
+function tickJoueur() {
+  const p = OL.pub, c = document.getElementById('jrChrono'), e = document.getElementById('jrEclair');
+  if (c && p.chrono) { const l = chronoPub(p); c.textContent = fmtTime(l); c.classList.toggle('low', l < 15000); }
+  if (e && p.eclair) { const el = maintenant() - p.eclair; e.textContent = eclairLabel(el); e.className = 'ev-eclair ' + eclairCls(el); }
+}
+
+/* ───────── Rôles et menu ───────── */
+A.voirRoles = () => openDialog({ title: 'Rôles de la partie', html: `<div class="menu-list">${rolesTries(OL.pub.comp).map(id => `<details class="role-det"><summary>${roleArt(id)}<b>${esc(roleFull(id))}${OL.pub.comp[id] > 1 ? ' × ' + OL.pub.comp[id] : ''}</b></summary><p>${esc(ROLE_LONG[id] || ROLE[id].desc)}</p></details>`).join('')}</div>${OL.pub.comp.voleur ? '<p class="muted">Avec le Voleur, deux de ces cartes sont restées au centre.</p>' : ''}${modeHtml(OL.pub)}`, buttons: [{ label: 'Fermer', a: 'closeDialog', cls: 'primary' }] });
+A.voirRole = d => openDialog({ title: roleFull(d.r), text: ROLE_LONG[d.r] || ROLE[d.r].desc, buttons: [{ label: 'Fermer', a: 'closeDialog', cls: 'primary' }] });
+A.menuJoueur = () => openDialog({ title: `Partie ${OL.code}`, html: `<div class="menu-list"><button class="btn" data-a="partager">${icon('entry-door')}Inviter quelqu’un</button><button class="btn" data-a="quitterPartie">${icon('exit-door')}Quitter la partie</button></div>`, buttons: [{ label: 'Fermer', a: 'closeDialog' }] });
+A.quitterPartie = () => openDialog({ title: 'Quitter la partie ?', text: 'Tu pourras revenir avec le même code et le même prénom.', buttons: [{ label: 'Rester', a: 'closeDialog' }, { label: 'Quitter', a: 'quitterPartieOk', cls: 'primary' }] });
+A.quitterPartieOk = () => { Net.quitter(OL.code).catch(() => {}); sortir(); };

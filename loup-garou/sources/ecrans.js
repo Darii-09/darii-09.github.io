@@ -1,0 +1,349 @@
+/* ═════════ Accueil, salon, rôles, présentation, fin ═════════ */
+const VILLAGE_IDEAS = ['Médard-Collette', 'Thiercelieux', 'Brumeval', 'Sombrebois', 'Lune-sur-Marne', 'Hurlevent', 'Moncton-la-Sauvage'];
+const LIEN_TABLE = /\/loup-garou\/?(index\.html)?$/.test(location.pathname) ? '../' : null;
+
+function viewHome() {
+  const sess = lireJson(KEY_OL), reprise = sess && (sess.role === 'invite' || S.soiree);
+  const img = imgUrl('accueil');
+  return `<div class="screen">${LIEN_TABLE ? `<a class="btn small ghost retour-table" href="${LIEN_TABLE}">La Table</a>` : ''}<div class="home">
+    <div class="home-left">
+      <div class="kicker">Le village sur vos téléphones</div>
+      <h1>Loup<br>Garou</h1>
+      ${brushSvg('under')}
+      <div class="menu">
+        ${reprise ? `<button class="btn primary" data-a="reprendre">${icon('play-button')}Reprendre la partie ${esc(sess.code)}</button>` : ''}
+        <button class="btn ${reprise ? '' : 'primary'}" data-a="mener">${icon('campfire')}Mener une partie</button>
+        <button class="btn ${reprise ? '' : ''}" data-a="versRejoindre">${icon('entry-door')}Rejoindre avec un code</button>
+        <button class="btn" data-a="settings">${icon('cog')}Images et sons</button>
+      </div>
+      <p class="muted home-note">Une personne raconte la partie, les autres jouent sur leur téléphone. La version sans narrateur arrive ensuite.</p>
+    </div>
+    <div class="home-right">${img ? `<img class="home-img" src="${esc(img)}" alt="">` : `<div class="home-emblem"><div class="disc"></div>${icon('wolf-howl')}</div>`}${boltsSvg('home')}</div>
+  </div></div>`;
+}
+A.home = () => { S.ui.dialog = null; go(hote() ? (S.game ? (S.game.ended ? 'end' : 'game') : 'salon') : 'home'); };
+A.reprendre = () => { const s = lireJson(KEY_OL); if (s) reprendre(s); };
+A.mener = () => {
+  if (S.soiree) return openDialog({ title: 'Nouvelle soirée ?', text: `La partie ${S.soiree.code} à ${S.soiree.village} sera fermée pour tout le monde.`, buttons: [{ label: 'Annuler', a: 'closeDialog' }, { label: 'Nouvelle soirée', a: 'menerOk', cls: 'primary' }] });
+  A.menerOk();
+};
+A.menerOk = () => { S.ui.dialog = null; S.ui.villageInput = ''; S.ui.erreur = null; go('village'); };
+A.versRejoindre = () => { S.ui.erreur = null; S.ui.nomIn = S.ui.nomIn || lireNom(); go('rejoindre'); };
+A.settings = () => go('settings');
+const lireNom = () => { try { return localStorage.getItem(KEY_NOM) || ''; } catch (e) { return ''; } };
+const errHtml = () => S.ui.erreur ? `<div class="alert err" role="alert">${esc(S.ui.erreur)}</div>` : '';
+
+/* ───────── Nom du village ───────── */
+function viewVillage() {
+  return `<div class="screen"><div class="page etroite">
+    <div class="page-head"><button class="iconbtn" data-a="quitterEcran" aria-label="Retour à l’accueil">${icon('exit-door')}</button><h2>Ton village</h2></div>
+    <div class="panel">
+      <label class="field-label" for="villageName">Nom du village</label>
+      <input id="villageName" class="text-input" type="text" maxlength="40" autocomplete="off" placeholder="Thiercelieux" value="${esc(S.ui.villageInput)}" data-in="villageIn" data-enter="villageOk">
+      <div class="suggestions">${VILLAGE_IDEAS.map(v => `<button class="btn small" data-a="villagePick" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div>
+      <p class="muted" style="margin:16px 0 0">Tu es le narrateur : garde cet appareil avec toi, c’est lui qui fait tourner la partie.</p>
+    </div>
+    ${errHtml()}
+    <div class="row" style="justify-content:flex-end;margin-top:20px"><button class="btn primary big" data-a="villageOk">Allumer le feu ${icon('campfire')}</button></div>
+  </div></div>`;
+}
+A.quitterEcran = () => { S.ui.erreur = null; go('home'); };
+A.villageIn = (d, el) => { S.ui.villageInput = el.value; };
+A.villagePick = d => { S.ui.villageInput = d.v; render(); };
+A.villageOk = async () => {
+  const vieux = S.soiree && S.soiree.code;
+  if (hote()) { const c = OL.code; if (OL.stop) OL.stop(); OL = vide(); Net.fermer(c).catch(() => {}); }
+  else if (vieux && CFG) { try { await chargerNet(); await Net.connecter(CFG); Net.fermer(vieux).catch(() => {}); } catch (e) {} }
+  creerSoiree((S.ui.villageInput || '').trim() || 'Thiercelieux');
+};
+
+/* ───────── Rejoindre ───────── */
+function viewRejoindre() {
+  const code = S.ui.codeIn != null ? S.ui.codeIn : codeDuLien();
+  return `<div class="screen"><div class="page etroite">
+    <div class="page-head"><button class="iconbtn" data-a="quitterEcran" aria-label="Retour à l’accueil">${icon('exit-door')}</button><h2>Rejoins le village</h2></div>
+    <div class="panel" style="display:grid;gap:18px">
+      <div><label class="field-label" for="nomIn">Ton prénom</label>
+        <input id="nomIn" class="text-input" type="text" maxlength="16" autocomplete="given-name" value="${esc(S.ui.nomIn || '')}" data-in="nomIn" data-enter="rejoindreOk"></div>
+      <div><label class="field-label" for="codeIn">Code de la partie</label>
+        <input id="codeIn" class="text-input code-input" type="text" maxlength="5" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABCDE" value="${esc(code)}" data-in="codeIn" data-enter="rejoindreOk"></div>
+      ${errHtml()}
+      <button class="btn primary big" data-a="rejoindreOk">${icon('entry-door')}Entrer dans le village</button>
+    </div>
+  </div></div>`;
+}
+A.nomIn = (d, el) => { S.ui.nomIn = el.value; };
+A.codeIn = (d, el) => { S.ui.codeIn = el.value.toUpperCase(); };
+A.rejoindreOk = () => {
+  const nom = (S.ui.nomIn || '').replace(/\s+/g, ' ').trim().slice(0, 16), code = (S.ui.codeIn != null ? S.ui.codeIn : codeDuLien()).toUpperCase().replace(/[^A-Z]/g, '');
+  S.ui.erreur = !nom ? 'Écris ton prénom.' : code.length !== 5 ? 'Le code d’une partie de Loup-Garou a 5 lettres.' : null;
+  if (S.ui.erreur) return render();
+  rejoindre(nom, code);
+};
+
+/* ───────── Le cercle autour du feu (salon et téléphones des joueurs) ───────── */
+// places : [{ n, name, cls, dedans, sous, act }]
+function rondHtml(places, opt) {
+  opt = opt || {};
+  return `<div class="feu-rond ${opt.cls || ''}" data-n="${places.length}"><div class="feu-tapis"></div>
+    <div class="feu-milieu">${opt.milieu || fireSvg()}</div>
+    ${places.map(p => `<${p.act ? 'button' : 'div'} class="place ${p.cls || ''}" data-place="${p.n}" ${p.act || ''} aria-label="${esc(p.dit || p.name)}"><span class="corps">${p.dedans}</span>${p.sous || ''}<span class="nom">${esc(p.name)}</span></${p.act ? 'button' : 'div'}>`).join('')}
+    <span class="mj" data-mj="1">Narrateur</span></div>`;
+}
+// N joueurs et le narrateur, à distance égale sur l'ovale : le narrateur en bas, la place 1 à sa gauche.
+// Tous les appareils utilisent ce calcul : le cercle est donc le même partout.
+function pointsOvale(N, rx, ry) {
+  const M = 720, P = [], L = [0];
+  for (let i = 0; i <= M; i++) { const th = (90 + i * 360 / M) * Math.PI / 180; P.push([rx * Math.cos(th), ry * Math.sin(th)]); if (i) L.push(L[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); }
+  const out = []; let i = 0;
+  for (let k = 0; k <= N; k++) { const but = k / (N + 1) * L[M]; while (L[i] < but) i++; out.push(P[i]); }
+  return { pts: out, pas: L[M] / (N + 1) };
+}
+function layoutRond(el) {
+  const N = +el.dataset.n, W = el.clientWidth; if (!W || !N) return;
+  // Plus il y a de monde, plus l'ovale est haut : chaque prénom garde sa place
+  const H = Math.round(W * (N <= 8 ? 1 : Math.min(1.42, 1 + (N - 8) * .033))); el.style.height = H + 'px';
+  let sz = Math.min(W * .165, 88), o;
+  for (let t = 0; t < 4; t++) { o = pointsOvale(N, W / 2 - sz * .6 - 6, H / 2 - sz * .7 - 10); sz = Math.max(26, Math.min(W * .165, 88, o.pas - 17)); }
+  el.style.setProperty('--sz', Math.round(sz) + 'px');
+  el.style.setProperty('--large', Math.round(Math.max(sz * 1.5, 58)) + 'px');
+  const poser = (x, k) => { x.style.left = (W / 2 + o.pts[k][0]) + 'px'; x.style.top = (H / 2 - 5 + o.pts[k][1]) + 'px'; };
+  el.querySelectorAll('[data-place]').forEach(x => poser(x, +x.dataset.place));
+  poser(el.querySelector('[data-mj]'), 0);
+}
+const personne = n => personSvg(PERSON_COLORS[(n - 1) % PERSON_COLORS.length]);
+
+/* ───────── Salon du narrateur ───────── */
+function compo() { // réglages de la partie, avec le nombre de joueurs et de loups calculés
+  const st = S.setup, players = st.prevu || Math.min(MAXJ, Math.max(MINJ, S.players.length)), sug = suggestedWolves(players) + (st.roles.lgb ? 1 : 0);
+  const wolves = st.wolvesAuto ? Math.max(sug, Math.min(players - 1, wolfSlotCards(st))) : Math.max(1, Math.min(players - 1, st.wolves));
+  return Object.assign({}, st, { players, wolves, sug });
+}
+function pasPret() {
+  const n = S.players.length, st = compo();
+  if (n < MINJ) return `Il faut au moins ${MINJ} joueurs : encore ${MINJ - n}.`;
+  if (st.players !== n) return n < st.players ? `Encore ${plural(st.players - n, 'joueur', 'joueurs')} : tu en as prévu ${st.players}.` : `${plural(n - st.players, 'joueur', 'joueurs')} de trop : tu en as prévu ${st.players}.`;
+  return buildComposition(st).problems[0] || null;
+}
+function viewSalon() {
+  if (!S.soiree) return viewHome();
+  const st = compo(), c = buildComposition(st), non = pasPret(), pris = S.ui.placePrise;
+  const places = S.players.map((p, i) => ({ n: i + 1, name: p.name, cls: (pris === p.id ? 'prise ' : '') + (!p.local && !connecte(p.id) ? 'absent' : ''), dedans: personne(i + 1), act: `data-a="prendrePlace" data-id="${esc(p.id)}"`, sous: p.local ? `<span class="marque">${icon('card-play')}</span>` : '', dit: `${p.name}, place ${i + 1}` }));
+  const roles = Object.keys(c.comp).sort((a, b) => ROLES.indexOf(ROLE[a]) - ROLES.indexOf(ROLE[b]));
+  return `<div class="screen" data-keep-scroll="salon"><div class="page salon">
+    <div class="page-head"><h2>${esc(S.soiree.village)}</h2>${reseauHtml()}<button class="iconbtn" data-a="settings" aria-label="Images et sons">${icon('cog')}</button><button class="iconbtn" data-a="endSoiree" aria-label="Fermer la soirée">${icon('exit-door')}</button></div>
+    <div class="salon-grille">
+      <section class="panel inviter">
+        <div><span class="field-label">Code de la partie</span><div class="grand-code">${esc(OL.code)}</div>
+          <div class="row"><button class="btn small primary" data-a="partager">${icon('entry-door')}Envoyer le lien</button></div></div>
+        <div class="qr">${window.Net ? Net.qr(lienPartie()) : ''}</div>
+      </section>
+      <section class="salon-feu">
+        ${rondHtml(places)}
+        <p class="muted centre">${S.players.length < 2 ? 'Les joueurs apparaissent ici dès qu’ils entrent.' : pris ? 'Touche maintenant l’autre place : les deux joueurs échangent.' : 'Mets chacun à sa vraie place : touche un joueur, puis un autre pour les échanger. Le premier est à ta gauche.'}</p>
+        <div class="row centre">${pris ? `<button class="btn small" data-a="retirerJoueur">${icon('cross-mark')}Retirer ${esc((S.players.find(p => p.id === pris) || {}).name || '')}</button><button class="btn small ghost" data-a="lacherPlace">Laisser</button>`
+          : `<button class="btn small" data-a="ajouterLocal" ${S.players.length >= MAXJ ? 'disabled' : ''}>${icon('card-play')}Ajouter un joueur sans téléphone</button>${S.players.length > 2 ? `<button class="btn small ghost" data-a="melangerPlaces">Mélanger</button>` : ''}`}</div>
+      </section>
+      <section class="panel">
+        <span class="field-label">Quand quelqu’un meurt</span>
+        <div class="modes">${MODES.map(m => `<button class="mode-choix ${S.setup.mode === m.id ? 'sel' : ''}" data-a="setMode" data-m="${m.id}" aria-pressed="${S.setup.mode === m.id}"><b>${m.nom}</b><span>${m.d}</span></button>`).join('')}</div>
+      </section>
+      <section class="panel">
+        <span class="field-label">Rôles · ${plural(st.players, 'joueur', 'joueurs')}, ${plural(st.wolves, 'loup', 'loups')}</span>
+        <div class="chips roles-choisis">${roles.map(id => `<span class="chip mini">${roleArt(id)}${esc(roleName(id))}${c.comp[id] > 1 ? ` <span class="n">× ${c.comp[id]}</span>` : ''}</span>`).join('')}</div>
+        ${S.setup.events.on ? `<p class="muted" style="margin:10px 0 0">Événements aléatoires activés.</p>` : ''}
+        <div class="row" style="margin-top:14px"><button class="btn small primary" data-a="toSetup">${icon('card-play')}Choisir les rôles</button><button class="btn small" data-a="present">Présenter les rôles</button></div>
+      </section>
+    </div>
+  </div>
+  <div class="setup-bar visible"><div class="sb-info"><b>${plural(S.players.length, 'joueur', 'joueurs')}</b><span>${esc(non || 'Tout est prêt.')}</span></div>
+    <button class="btn primary" data-a="startGame" ${non ? 'disabled' : ''}>${icon('card-random')}${S.phone ? 'Distribuer' : 'Distribuer les rôles'}</button></div></div>`;
+}
+function reseauHtml() { return OL.perdu ? `<span class="reseau">Hors ligne</span>` : ''; }
+A.setMode = d => { S.setup.mode = d.m; Store.save(); publierBientot(); render(); };
+A.prendrePlace = d => {
+  const L = S.players, a = S.ui.placePrise;
+  if (!a || a === d.id) { S.ui.placePrise = a ? null : d.id; return render(); }
+  const i = L.findIndex(p => p.id === a), j = L.findIndex(p => p.id === d.id);
+  if (i >= 0 && j >= 0) [L[i], L[j]] = [L[j], L[i]];
+  S.ui.placePrise = null; Store.save(); publierBientot(); render();
+};
+A.lacherPlace = () => { S.ui.placePrise = null; render(); };
+A.retirerJoueur = () => {
+  const p = S.players.find(x => x.id === S.ui.placePrise); S.ui.placePrise = null; if (!p) return render();
+  S.players = S.players.filter(x => x !== p); if (!p.local) Net.retirer(OL.code, p.id).catch(() => {});
+  Store.save(); publierBientot(); render();
+};
+A.melangerPlaces = () => { S.players = shuffled(S.players); Store.save(); publierBientot(); render(); };
+A.ajouterLocal = () => {
+  openDialog({ title: 'Joueur sans téléphone', text: 'Tu lui montreras sa carte sur cet appareil, et tu voteras à sa place.', html: `<label class="field-label" for="nomLocal">Prénom</label><input id="nomLocal" class="text-input" type="text" maxlength="16" autocomplete="off" data-enter="ajouterLocalOk">`, buttons: [{ label: 'Annuler', a: 'closeDialog' }, { label: 'Ajouter', a: 'ajouterLocalOk', cls: 'primary' }] });
+  setTimeout(() => { const el = document.getElementById('nomLocal'); if (el) el.focus(); }, 60);
+};
+A.ajouterLocalOk = () => {
+  const el = document.getElementById('nomLocal'), v = el && el.value.trim(); if (!v) { if (el) el.focus(); return; }
+  S.players.push({ id: 'L' + uid(), name: nomLibre(v, S.players.map(p => p.name)), local: true });
+  S.ui.dialog = null; Store.save(); publierBientot(); render();
+};
+A.partager = async () => {
+  const url = lienPartie(), text = `Rejoins le village ! Code ${OL.code}`;
+  try { if (navigator.share) { await navigator.share({ title: 'Loup-Garou', text, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(url); toast('Lien copié.'); } catch (e) { toast('Donne le code ' + OL.code + ' à tes amis.'); }
+};
+A.toSetup = () => go('setup');
+A.versSalonDirect = () => go('salon');
+
+/* ───────── Rôles ───────── */
+function campLabel(r) { return ({ loups: 'Camp des loups', village: 'Camp du village', ambigu: 'Rôle ambigu', solo: 'Joue seul' })[r.id === 'lgb' ? 'solo' : r.camp] || ''; }
+function viewSetup() {
+  const st = compo(), R = S.setup.roles, c = buildComposition(st);
+  const groups = GROUPS.map(gr => {
+    const roles = ROLES.filter(r => r.group === gr.id);
+    const tiles = roles.map(r => {
+      if (r.multi) {
+        const n = Math.max(0, r.id === 'loup' ? c.simpleWolves : c.simpleVill);
+        return `<div class="role-tile camp-${campOf(r.id)} fixed ${n ? 'sel' : ''}">${roleArt(r.id)}<span class="nm">${esc(r.plural)} × ${n}</span><span class="ds">Se complète tout seul.</span></div>`;
+      }
+      const on = !!R[r.id];
+      return `<button class="role-tile camp-${campOf(r.id)} ${on ? 'sel' : ''}" data-a="toggleRole" data-r="${r.id}" aria-pressed="${on}">${r.custom ? '<span class="badge">Tes rôles</span>' : ''}${roleArt(r.id)}<span class="nm">${esc(r.name)}${r.cards > 1 ? ` (${r.cards} joueurs)` : ''}</span><span class="ds">${esc(r.desc)}</span></button>`;
+    }).join('');
+    const nOn = roles.filter(r => !r.multi && R[r.id]).length;
+    return `<div class="group-title">${esc(gr.name)} <span class="n">${nOn ? nOn + ' choisi' + (nOn > 1 ? 's' : '') : ''}</span></div><div class="role-grid">${tiles}</div>`;
+  }).join('');
+  const conseils = setupAdvice(st);
+  return `<div class="screen" data-keep-scroll="setup"><div class="page">
+    <div class="page-head"><button class="iconbtn" data-a="versSalonDirect" aria-label="Retour au salon">${icon('exit-door')}</button><h2>Rôles</h2></div>
+    <div class="setup">
+      <div>
+        ${viewSavedComps()}
+        <div class="panel counts">
+          <div><span class="field-label">Joueurs ${S.setup.prevu ? '(prévus)' : '(dans le salon)'}</span>
+            <div class="stepper"><button class="btn" data-a="players" data-d="-1" aria-label="Un joueur de moins">−</button><span class="val">${st.players}</span><button class="btn" data-a="players" data-d="1" aria-label="Un joueur de plus">+</button></div>
+            ${S.setup.prevu ? `<button class="btn small ghost" style="margin-top:8px" data-a="suivreSalon">Suivre le salon (${S.players.length})</button>` : ''}</div>
+          <div><span class="field-label">Loups ${S.setup.wolvesAuto ? '(conseillé)' : `(conseillé : ${st.sug})`}</span>
+            <div class="stepper"><button class="btn" data-a="wolves" data-d="-1" aria-label="Un loup de moins">−</button><span class="val">${st.wolves}</span><button class="btn" data-a="wolves" data-d="1" aria-label="Un loup de plus">+</button></div>
+            ${!S.setup.wolvesAuto ? `<button class="btn small ghost" style="margin-top:8px" data-a="wolvesAuto">Conseillé</button>` : ''}</div>
+        </div>
+        ${groups}
+        <div class="group-title">Variantes</div>
+        <div class="panel">
+          <div class="toggle-row" style="border-top:0"><div><b>Capitaine</b><div class="muted" style="font-size:15px">Élu le 1er jour, sa voix compte double.</div></div><button class="switch ${st.capitaine ? 'on' : ''}" data-a="toggleOpt" data-o="capitaine" aria-pressed="${st.capitaine}" aria-label="Capitaine"></button></div>
+          <div class="toggle-row"><div><b>Garde Champêtre</b><div class="muted" style="font-size:15px">Chaque jour, peut lire une carte Nouvelle Lune. Il te faut les vraies cartes.</div></div><button class="switch ${st.garde ? 'on' : ''}" data-a="toggleOpt" data-o="garde" aria-pressed="${st.garde}" aria-label="Garde Champêtre"></button></div>
+        </div>
+        ${viewEventsSetup(S.setup, c.comp)}
+      </div>
+      <aside class="summary">
+        <div class="panel" style="display:grid;gap:10px">
+          <h3>Résumé</h3>
+          <div class="sum-line"><span>Joueurs</span><b>${st.players}</b></div>
+          <div class="sum-line"><span>Loups</span><b>${st.wolves}</b></div>
+          <div class="sum-line"><span>Villageois et autres</span><b>${st.players - st.wolves}</b></div>
+          ${c.extra ? `<div class="muted" style="font-size:14px">Avec le Voleur, deux cartes de plus restent au centre.</div>` : ''}
+          ${c.problems.map(p => `<div class="alert err">${esc(p)}</div>`).join('')}
+          ${conseils.map(p => `<div class="alert tip">${icon('info')}<span>${esc(p)}</span></div>`).join('')}
+          <button class="btn primary" data-a="versSalonDirect">Retour au salon</button>
+          <button class="btn" data-a="compSave">${icon('save')}Enregistrer cette compo</button>
+        </div>
+      </aside>
+    </div>
+  </div>${S.phone ? `<div class="setup-bar"><div class="sb-info"><b>${st.players} joueurs · ${plural(st.wolves, 'loup', 'loups')}</b><span>${esc(c.problems[0] || 'La compo est bonne.')}</span></div><button class="btn primary" data-a="versSalonDirect">Au salon</button></div>` : ''}</div>`;
+}
+function wolfSlotCards(st) { return Object.keys(st.roles).filter(id => st.roles[id] && ROLE[id] && ROLE[id].slot === 'wolf').length; }
+function setupAdvice(st) {
+  const R = st.roles, out = [], sug = st.sug;
+  if ((R.lycan || R.wolfman) && !R.voyante) out.push(`${R.lycan && R.wolfman ? 'Le Lycan et le Wolfman ne servent' : R.lycan ? 'Le Lycan ne sert' : 'Le Wolfman ne sert'} à rien sans Voyante.`);
+  if (R.cuisinier && st.wolves < 2) out.push('Le Cuisinier ne verra jamais de paire : il n’y a qu’un loup.');
+  if (R.lgb && st.wolves < 2) out.push('Le Loup-Garou Blanc a besoin d’au moins un autre loup à dévorer.');
+  if (R.sectaire) out.push('Abominable Sectaire : l’appli coupe le village en deux groupes au hasard, Lune et Soleil, visibles de tous.');
+  if (!st.wolvesAuto) {
+    if (st.wolves >= Math.ceil(st.players / 2)) out.push(`Beaucoup de loups : ${st.wolves} pour ${st.players} joueurs (conseillé : ${sug}). Ils risquent de gagner très vite.`);
+    else if (st.wolves > sug + 1) out.push(`Plus de loups que conseillé (${sug}) : partie difficile pour le village.`);
+    else if (st.wolves < sug - 1) out.push(`Moins de loups que conseillé (${sug}) : partie facile pour le village.`);
+  }
+  return out;
+}
+const apresReglage = () => { Store.save(); publierBientot(); render(); };
+A.players = d => { const st = S.setup; st.prevu = Math.min(MAXJ, Math.max(MINJ, compo().players + (+d.d))); if (st.prevu === S.players.length) st.prevu = null; apresReglage(); };
+A.suivreSalon = () => { S.setup.prevu = null; apresReglage(); };
+A.wolves = d => { const c = compo(); S.setup.wolvesAuto = false; S.setup.wolves = Math.min(c.players - 1, Math.max(1, c.wolves + (+d.d))); apresReglage(); };
+A.wolvesAuto = () => { S.setup.wolvesAuto = true; apresReglage(); };
+A.toggleRole = d => { const r = S.setup.roles; if (r[d.r]) delete r[d.r]; else r[d.r] = 1; apresReglage(); };
+A.toggleOpt = d => { S.setup[d.o] = !S.setup[d.o]; apresReglage(); };
+
+/* ───────── Compos enregistrées ───────── */
+function compOf() { const st = compo(); return clone({ players: st.players, wolves: st.wolves, wolvesAuto: st.wolvesAuto, roles: st.roles, capitaine: st.capitaine, garde: st.garde, events: st.events, mode: st.mode }); }
+function compSummary(c) { const r = Object.keys(c.roles || {}).filter(id => c.roles[id] && ROLE[id]).map(id => ROLE[id].name); return `${c.players} joueurs · ${plural(c.wolves, 'loup', 'loups')}${r.length ? ' · ' + r.join(', ') : ''}`; }
+function viewSavedComps() {
+  if (!S.comps.length) return '';
+  return `<div class="group-title">Compos enregistrées</div><div class="panel saved-comps">${S.comps.map((c, i) => `<div class="saved-comp">
+    <button class="btn small" data-a="compLoad" data-i="${i}">${icon('save')}<span><b>${esc(c.name)}</b><small>${esc(compSummary(c.setup))}</small></span></button>
+    <button class="iconbtn small" data-a="compDel" data-i="${i}" aria-label="Supprimer la compo ${esc(c.name)}">${icon('cross-mark')}</button></div>`).join('')}</div>`;
+}
+A.compLoad = d => {
+  const c = S.comps[+d.i]; if (!c) return;
+  const x = clone(c.setup), n = x.players; delete x.players;
+  S.setup = Object.assign(defaultSetup(), x, { prevu: n === S.players.length ? null : n });
+  toast(`Compo « ${c.name} » chargée.`); apresReglage();
+};
+A.compDel = d => { const c = S.comps[+d.i]; if (c) openDialog({ title: 'Supprimer cette compo ?', text: `« ${c.name} » sera retirée des compos enregistrées.`, buttons: [{ label: 'Annuler', a: 'closeDialog' }, { label: 'Supprimer', a: 'compDelOk', args: { i: d.i }, cls: 'primary' }] }); };
+A.compDelOk = d => { S.comps.splice(+d.i, 1); S.ui.dialog = null; Store.save(); render(); };
+A.compSave = () => {
+  const c = compOf();
+  openDialog({ title: 'Enregistrer cette compo', text: compSummary(c), html: `<label class="field-label" for="compName">Nom de la compo</label><input id="compName" class="text-input" type="text" maxlength="40" value="${c.players} joueurs" data-enter="compSaveOk" autocomplete="off">`,
+    buttons: [{ label: 'Annuler', a: 'closeDialog' }, { label: 'Enregistrer', a: 'compSaveOk', cls: 'primary', icon: 'save' }] });
+  setTimeout(() => { const el = document.getElementById('compName'); if (el) { el.focus(); el.select(); } }, 60);
+};
+A.compSaveOk = () => {
+  const el = document.getElementById('compName'), name = (el && el.value.trim()) || compo().players + ' joueurs';
+  const i = S.comps.findIndex(c => c.name.toLowerCase() === name.toLowerCase()), item = { name, setup: compOf(), at: Date.now() };
+  if (i >= 0) S.comps[i] = item; else S.comps.push(item);
+  S.ui.dialog = null; Store.save(); toast(`Compo « ${name} » enregistrée.`);
+};
+
+/* ───────── Distribution ───────── */
+A.startGame = () => {
+  const non = pasPret(); if (non) return toast(non);
+  S.ui.placePrise = null; S.present = null; S.ui.showRoles = false; S.ui.pick = null; S.ui.dialog = null;
+  Undo.stack = [];
+  S.game = newGame(compo(), S.players);
+  enterStep('dist'); keepAwake(); pousserImages(); go('game'); changed();
+};
+
+/* ───────── Présentation des rôles (sur tous les téléphones) ───────── */
+function presentList() {
+  const c = buildComposition(compo()).comp;
+  return ['loup', 'gml', 'ipdl', 'lgb', 'wolfman', ...ROLES.filter(r => r.group !== 'loups' && !r.multi).map(r => r.id), 'villageois'].filter(id => c[id] > 0).map(id => ({ id, n: ROLE[id].multi ? c[id] : (ROLE[id].cards || 1) }));
+}
+A.present = () => { S.present = { list: presentList(), idx: 0 }; pousserImages(); go('present'); };
+A.presentNav = d => { const P = S.present; if (!P) return; const i = P.idx + (+d.d); if (i >= P.list.length) return A.presentEnd(); P.idx = Math.max(0, i); publierBientot(); render(); };
+A.presentEnd = () => { S.present = null; go('salon'); };
+function presentHtml(id, n) { const r = ROLE[id]; return `<div class="present">${gameCard(id, { size: 'lg' })}<div class="present-txt"><h3>${esc(r.name)}${n > 1 ? ` <span class="muted" style="font-size:.5em">× ${n}</span>` : ''}</h3><div class="present-camp">${esc(campLabel(r))}</div><p>${esc(ROLE_LONG[id] || r.desc)}</p></div></div>`; }
+function viewPresent() {
+  const P = S.present; if (!P) return viewSalon();
+  const it = P.list[P.idx], last = P.idx === P.list.length - 1;
+  return `<div class="screen"><div class="page" style="max-width:1000px">
+    <div class="page-head"><button class="iconbtn" data-a="presentEnd" aria-label="Retour au salon">${icon('exit-door')}</button><h2>Les rôles</h2><span class="soiree-pill">${P.idx + 1} / ${P.list.length}</span></div>
+    ${presentHtml(it.id, it.n)}
+    <p class="muted centre">Chaque joueur voit la même carte sur son téléphone.</p>
+    <div class="row" style="justify-content:space-between;margin-top:20px"><button class="btn big" data-a="presentNav" data-d="-1" ${P.idx === 0 ? 'disabled' : ''}>Précédent</button><button class="btn primary big" data-a="presentNav" data-d="1">${last ? 'Terminer' : 'Suivant'} ${icon('play-button')}</button></div>
+  </div></div>`;
+}
+
+/* ───────── Fin de partie ───────── */
+function viewEnd() {
+  const g = S.game; if (!g || !g.ended) return viewSalon();
+  return `<div class="screen" data-keep-scroll="fin"><div class="end">
+    ${finHtml(g.ended.winner, `${S.soiree ? S.soiree.village : ''} · ${plural(g.night, 'nuit', 'nuits')}`, makePub().seats, evPactes(g))}
+    <div class="row centre"><button class="btn small ghost" data-a="notOver">${icon('anticlockwise-rotation')}Ce n’est pas fini</button><button class="btn small" data-a="compSave">${icon('save')}Enregistrer la compo</button></div>
+    <div class="row centre"><button class="btn primary big" data-a="versSalonOk">${icon('cycle')}Nouvelle partie</button><button class="btn" data-a="endSoiree">${icon('exit-door')}Terminer la soirée</button></div>
+  </div></div>`;
+}
+// Même écran pour le narrateur et les joueurs : tous les rôles sont révélés
+function finHtml(w, sous, seats, pactes, moi) {
+  return `<div class="crown">${icon(w === 'loups' ? 'wolf-howl' : w === 'egalite' ? 'tombstone' : 'crown')}</div>
+    <h1>${esc(titreFin(w))}</h1><p>${esc(sous)}</p>
+    <div class="fin-roles">${seats.map(x => `<div class="fin-role ${x.a ? '' : 'mort'} ${x.n === moi ? 'moi' : ''}">${roleArt(x.r)}<span><b>${esc(x.name)}</b>${esc(roleName(x.r))}${x.w && !WOLF_ROLES.has(x.r) ? ' (devenu loup)' : ''}${x.l ? ` ${icon('hearts')}` : ''}</span>${x.a ? '' : icon('tombstone', 'ptombe')}</div>`).join('')}</div>
+    ${pactes && pactes.length ? `<div class="panel ev-end"><b>${icon('devil-mask')} Pacte avec le Diable</b>${pactes.map(l => `<div>${esc(l)}</div>`).join('')}</div>` : ''}`;
+}
+A.versSalonOk = () => { S.game = null; S.ui.dialog = null; S.ui.showRoles = false; rangerJoueurs(); Store.save(); go('salon'); };
+A.endSoiree = () => openDialog({ title: 'Terminer la soirée ?', text: 'La partie se ferme pour tout le monde. Tes réglages, tes compos et tes images restent sur cet appareil.', buttons: [{ label: 'Annuler', a: 'closeDialog' }, { label: 'Terminer', a: 'endSoireeOk', cls: 'primary' }] });
+A.endSoireeOk = () => { Net.fermer(OL.code).catch(() => {}); sortir('Soirée terminée.'); };
