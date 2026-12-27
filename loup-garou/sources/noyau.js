@@ -137,8 +137,8 @@ function afterRender() {
   updateTimers();
 }
 window.addEventListener('resize', () => render());
-// Disposition en hauteur : téléphones, et tablettes tenues debout
-function isPhone() { try { return window.matchMedia('(max-width: 720px), (max-height: 520px) and (max-width: 1000px), (max-width: 1100px) and (orientation: portrait)').matches; } catch (e) { return false; } }
+// Disposition « cercle d'un côté, consignes de l'autre » : téléphones, tablettes debout, fenêtres peu hautes
+function isPhone() { try { return window.matchMedia('(max-width: 720px), (max-height: 700px), (max-width: 1100px) and (orientation: portrait)').matches; } catch (e) { return false; } }
 function viewOccupe() { return `<div class="screen"><div class="tv"><div class="emblem big">${icon('wolf-howl')}</div><div class="occupe">${esc(S.ui.occupe)}</div></div></div>`; }
 function occupe(t) { S.ui.occupe = t; render(); }
 

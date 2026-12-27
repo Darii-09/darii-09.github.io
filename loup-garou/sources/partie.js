@@ -467,7 +467,7 @@ function viewCamp(g, s) {
     if (!x.local && !dead && !connecte(x.id)) tags.push(`<span class="tag absent" title="Téléphone hors ligne">!</span>`);
     const show = vis || dead;
     const cls = ['seat', dead ? 'dead' : '', pickable ? 'pickable' : '', picked ? 'picked' : '', act && !pickable && !picked ? 'dim' : '', vis && isWolf(x) && !dead ? 'wolf' : ''].join(' ');
-    return `<button class="${cls}" data-a="seat" data-n="${x.n}" data-seat="${x.n}" aria-label="${esc(x.name + (show ? ', ' + roleName(x.role) : '') + (dead ? ', mort' : ''))}"><span class="sc">${show ? roleArt(x.role) : `<span>${esc(x.name[0].toUpperCase())}</span>`}</span>${dead && !x.out ? `<span class="deadmark">${tombSvg()}</span>` : ''}${tags.length ? `<span class="tags">${tags.join('')}</span>` : ''}<span class="rn"><b>${esc(x.name)}</b>${show && !S.phone ? `<small>${esc(roleName(x.role))}</small>` : ''}</span></button>`;
+    return `<button class="${cls}" data-a="seat" data-n="${x.n}" data-seat="${x.n}" aria-label="${esc(x.name + (show ? ', ' + roleName(x.role) : '') + (dead ? ', mort' : ''))}"><span class="sc">${show ? roleArt(x.role) : `<span>${esc(x.name[0].toUpperCase())}</span>`}</span>${dead && !x.out ? `<span class="deadmark">${tombSvg()}</span>` : ''}${tags.length ? `<span class="tags">${tags.join('')}</span>` : ''}<span class="rn"><b>${esc(x.name)}</b>${show && (!S.phone || innerWidth > 720) ? `<small>${esc(roleName(x.role))}</small>` : ''}</span></button>`;
   }).join('');
   const t = stepTexts(g, s), qui = quiSeReveille(g, s);
   const tasksHtml = tasks.map(tk => {
