@@ -1,6 +1,6 @@
 /* ═════════ État, sauvegarde, médias et rendu ═════════ */
 const KEY = 'loupgarou.soiree', KEY_PREF = 'loupgarou.reglages', KEY_OL = 'loupgarou.enligne', KEY_NOM = 'loupgarou.nom';
-function defaultSetup() { return { prevu: null, wolves: 1, wolvesAuto: true, roles: { voyante: 1, sorciere: 1, chasseur: 1, cupidon: 1 }, mode: 'clair', capitaine: true, garde: false, events: { on: false, off: {}, noRepeat: true } }; }
+function defaultSetup() { return { prevu: null, rythme: 'normal', wolves: 1, wolvesAuto: true, roles: { voyante: 1, sorciere: 1, chasseur: 1, cupidon: 1 }, mode: 'clair', capitaine: true, garde: false, events: { on: false, off: {}, noRepeat: true } }; }
 function defaultSettings() { return { amb: true, mus: true, ambVol: 0.7, musVol: 0.45 }; }
 
 const S = {
@@ -100,7 +100,7 @@ function doRender() {
   const app = document.getElementById('app');
   const phase = currentPhaseClass();
   S.phone = isPhone();
-  document.body.className = phase + ' scr-' + S.screen + (S.phone ? ' phone' + (innerWidth > innerHeight ? ' land' : ' port') : '');
+  document.body.className = phase + ' scr-' + S.screen + (dock() ? ' dock' : '') + (S.phone ? ' phone' + (innerWidth > innerHeight ? ' land' : ' port') : '');
   mountDecor();
   const vues = { home: viewHome, village: viewVillage, rejoindre: viewRejoindre, salon: viewSalon, setup: viewSetup, game: viewGame, end: viewEnd, present: viewPresent, settings: viewSettings, joueur: viewJoueur };
   const html = (S.ui.occupe ? viewOccupe() : (vues[S.screen] || viewHome)()) + viewDialog() + viewCrop() + viewToast();
@@ -134,6 +134,7 @@ function afterRender() {
     S.vues = S.vues || {}; S.vues[el.dataset.flipkey] = true;
     requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('up')));
   });
+  if (OL.pub && OL.pub.auto) majChat();
   updateTimers();
 }
 window.addEventListener('resize', () => render());
@@ -205,7 +206,7 @@ document.addEventListener('click', ev => {
   if (!el || (el.dataset.self && ev.target !== el)) return; // clic dans le dialogue, pas sur le fond
   const fn = A[el.dataset.a];
   if (!fn) return;
-  ev.preventDefault(); if (OL.role !== 'invite') Audio2.unlock();
+  ev.preventDefault(); if (OL.role !== 'invite' || (OL.pub && OL.pub.auto)) Audio2.unlock();
   Undo.begin(el.dataset.a, el.dataset);
   try { fn(el.dataset, el, ev); } finally { Undo.end(); }
 });

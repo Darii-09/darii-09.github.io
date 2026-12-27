@@ -5,6 +5,7 @@
    - title : le titre affiché sur la carte
    - rule  : la règle courte (affichée sur tous les téléphones)
    - icon  : une icône déjà présente dans l'app (ex. 'card-random')
+   - present: 1 si les joueurs doivent se voir (jamais tiré dans une partie sans narrateur)
    Les champs « mech » branchent une mécanique spéciale déjà programmée : ne les invente pas.
 */
 const EVENT_FAMILIES = [
@@ -15,9 +16,9 @@ const EVENT_FAMILIES = [
 
 const EVENTS = [
   // ----- Fun pur -----
-  { id: 'chanson', family: 'fun', icon: 'microphone', title: 'Procès en chanson',
+  { id: 'chanson', family: 'fun', icon: 'microphone', title: 'Procès en chanson', present: 1,
     rule: 'Aujourd’hui, l’accusé doit se défendre en chantant.' },
-  { id: 'mime', family: 'fun', icon: 'drama-masks', title: 'Le mime',
+  { id: 'mime', family: 'fun', icon: 'drama-masks', title: 'Le mime', present: 1,
     rule: 'L’accusé se défend uniquement par gestes, sans un mot.' },
   { id: 'zoo', family: 'fun', icon: 'cow', title: 'Le zoo', mech: 'zoo',
     rule: 'Chaque joueur fait le cri de son animal avant de parler.' },
@@ -46,6 +47,9 @@ const EVENTS = [
 // Animaux du zoo (au moins autant que de joueurs : 24 au maximum)
 const ZOO_ANIMALS = ['Chat', 'Vache', 'Coq', 'Chèvre', 'Âne', 'Cochon', 'Mouton', 'Canard', 'Chien', 'Hibou', 'Lion', 'Singe',
   'Éléphant', 'Corbeau', 'Grenouille', 'Cheval', 'Dindon', 'Serpent', 'Phoque', 'Ours', 'Poule', 'Oie', 'Souris', 'Dauphin', 'Mouette'];
+// Leurs cris, dans le même ordre : l'appli les ajoute devant chaque message, dans une partie sans narrateur
+const ZOO_CRIS = ['Miaou', 'Meuh', 'Cocorico', 'Bêêê', 'Hi-han', 'Groin groin', 'Bêêê', 'Coin coin', 'Ouaf', 'Hou hou', 'Grrraou', 'Ou ou ah ah',
+  'Pouêêêt', 'Croâ', 'Coâ coâ', 'Hiiii', 'Glouglou', 'Ssssss', 'Ark ark', 'Grrrr', 'Cot cot', 'Honk', 'Hiii hiii', 'Clic clic', 'Kiaaa'];
 
 // Textes des pièces (face A / face B)
 const COIN_FACES = { vote: ['Gracié', 'Exécuté'], potion: ['Vie', 'Mort'] };

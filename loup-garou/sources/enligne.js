@@ -1,9 +1,11 @@
 /* ═════════ Les téléphones ═════════
    L'appareil du narrateur fait tourner la partie. Il publie « pub », ce que tout le village peut voir,
    et « priv », la carte de chacun, que seul son propriétaire peut lire. Les téléphones des joueurs
-   affichent pub + priv et renvoient leurs choix (carte vue, vote, cible) au narrateur. */
+   affichent pub + priv et renvoient leurs choix (carte vue, vote, cible) au narrateur.
+   Sans narrateur, c'est l'appareil de l'hôte qui fait tourner la partie : il joue aussi, avec le même écran
+   que les autres (voir meneur.js). */
 const CFG = window.INFILTRES_FIREBASE || null;
-const vide = role => ({ role: role || null, code: '', nom: '', uid: '', pub: null, priv: null, joueurs: {}, envois: {}, envoi: {}, imgs: {}, dejaPub: null, dejaPriv: {}, connecte: true, perdu: false, sel: null, stop: null });
+const vide = role => ({ role: role || null, code: '', nom: '', uid: '', pub: null, priv: null, joueurs: {}, envois: {}, envoi: {}, imgs: {}, dejaPub: null, dejaPriv: {}, dejaCanaux: {}, connecte: true, perdu: false, sel: null, stop: null });
 var OL = vide();
 const hote = () => OL.role === 'hote';
 const lireSur = t => { try { return JSON.parse(t); } catch (e) { return null; } };
@@ -29,7 +31,7 @@ function msgErreur(e) {
 }
 
 /* ───────── Entrer, reprendre, sortir ───────── */
-async function creerSoiree(village) {
+async function creerSoiree(village, auto, nom) {
   occupe('Le village s’installe autour du feu…');
   try {
     await chargerNet();
@@ -37,9 +39,10 @@ async function creerSoiree(village) {
     const code = await Net.creer(JSON.stringify({ v: 1, phase: 'salon', village, roster: [] }));
     Store.oublier();
     S.soiree = { village, code, started: Date.now(), imgs: {} };
+    if (auto) { S.soiree.auto = 1; await Net.rejoindre(code, nom); ecrire(KEY_NOM, nom); }
     S.setup.prevu = null;
     Store.now();
-    entrer('hote', code, '', moi);
+    entrer('hote', code, auto ? nom : '', moi);
     S.ui.occupe = null; go('salon');
   } catch (e) { S.ui.occupe = null; S.ui.erreur = msgErreur(e); render(); }
 }
@@ -70,14 +73,15 @@ async function reprendre(sess) {
     const moi = await Net.connecter(CFG), info = await Net.lire(sess.code);
     S.ui.occupe = null;
     if (sess.role === 'hote' && info.hote === moi && S.soiree && S.soiree.code === sess.code) {
-      entrer('hote', sess.code, '', moi);
-      go(S.game ? (S.game.ended ? 'end' : 'game') : 'salon'); return autoWinSoon();
+      entrer('hote', sess.code, solo() ? sess.nom : '', moi); if (solo()) OL.envoi = sess.envoi || {};
+      go(ecranHote()); return autoWinSoon();
     }
     if (sess.role === 'invite' && info.hote && info.joueurs[moi]) { entrer('invite', sess.code, sess.nom, moi); OL.envoi = sess.envoi || {}; return go('joueur'); }
     ecrire(KEY_OL, null); if (sess.role === 'hote') Store.oublier();
     go('home'); toast(`La partie ${sess.code} est terminée.`);
   } catch (e) { S.ui.occupe = null; S.screen = 'home'; render(); toast(msgErreur(e)); }
 }
+const ecranHote = () => !S.game ? 'salon' : solo() ? 'joueur' : S.game.ended ? 'end' : 'game';
 function entrer(role, code, nom, moi) {
   if (OL.stop) OL.stop();
   OL = Object.assign(vide(role), { code, nom, uid: moi });
@@ -85,23 +89,24 @@ function entrer(role, code, nom, moi) {
   garderSession();
   if (location.hash !== '#' + code) try { history.replaceState(null, '', '#' + code); } catch (e) {}
   const ici = OL, garde = fn => v => { if (OL === ici) fn(v); };
-  OL.stop = Net.ecouter(code, role === 'hote', {
+  OL.stop = Net.ecouter(code, role === 'hote', role !== 'hote' || solo(), {
     etat: garde(on => {
       OL.connecte = on; clearTimeout(OL.attente);
       if (on) { if (OL.perdu) { OL.perdu = false; render(); } if (hote()) publierBientot(); } else OL.attente = setTimeout(() => { if (OL === ici && !OL.connecte) { OL.perdu = true; render(); } }, 3000);
     }),
-    fermee: garde(() => sortir(role === 'hote' ? null : 'Le narrateur a fermé la partie.')),
+    fermee: garde(() => sortir(role === 'hote' ? null : 'La partie a été fermée.')),
     joueurs: garde(surJoueurs), envois: garde(surEnvois), pub: garde(surPub),
-    priv: garde(v => { OL.priv = v ? lireSur(v) : null; render(); }),
+    priv: garde(v => { surPriv(v ? lireSur(v) : null); majDiscussions(); render(); }),
     erreur: () => {},
   });
-  if (role === 'hote') { Net.rafraichir(code).catch(() => {}); pousserImages(); }
+  if (role === 'hote') { Net.rafraichir(code).catch(() => {}); pousserImages(); if (solo()) veillerAuto(); }
   keepAwake();
 }
 function garderSession() { ecrire(KEY_OL, { role: OL.role, code: OL.code, nom: OL.nom, envoi: OL.envoi }); }
 function sortir(message) {
   if (OL.stop) OL.stop();
   const etaitHote = hote();
+  viderDiscussions(); if (etaitHote) clearInterval(battement);
   OL = vide(); ecrire(KEY_OL, null);
   if (etaitHote) Store.oublier();
   if (wakeLock) wakeLock.release().catch(() => {});
@@ -124,6 +129,7 @@ function surJoueurs(brut) {
   const map = {};
   Object.keys(brut).forEach(id => { if (brut[id] && typeof brut[id].nom === 'string') map[id] = brut[id]; });
   const avant = OL.joueurs; OL.joueurs = map;
+  majDiscussions();
   if (OL.role === 'invite') { if (!map[OL.uid]) return sortir('Tu n’es plus dans la partie.'); return render(); }
   const connus = () => [...S.players, ...S.attente];
   Object.keys(map).sort((a, b) => (map[a].t || 0) - (map[b].t || 0)).forEach(id => {
@@ -154,15 +160,16 @@ function recevoir(id, m) {
   const g = S.game; if (!enJeu() || !m || typeof m !== 'object') return false;
   const s = g.seats.find(x => x.id === id); if (!s) return false;
   let ok = false;
+  if (g.auto && recevoirAuto(g, s, m)) ok = true;
   if (m.vu === g.id && !g.vus[s.n]) { g.vus[s.n] = 1; ok = true; }
   if (m.vote && typeof m.vote.t === 'number') {
     const v = Object.values(g.ballots).find(x => x.id === m.vote.id);
     if (voterPour(g, v, s.n, m.vote.t)) { ok = true; if (v.voters.every(n => v.b[n] !== undefined)) fermerVote(v); }
   }
-  if (m.juge && jugePeut(g, s, m.juge)) { declencherJuge(`${s.name}, le Juge, demande un 2e vote.`); ok = true; }
+  if (m.juge && jugePeut(g, s, m.juge)) { if (g.auto) g.juge2 = g.flags.judgeUsed = true; else declencherJuge(`${s.name}, le Juge, demande un 2e vote.`); ok = true; }
   if (m.choix) {
     const p = g.prompts.find(x => x.id === m.choix.id && x.n === s.n), t = seat(g, m.choix.t);
-    if (p && t && aliveOk(t) && t.n !== s.n && !p.recu) { p.sel = t.n; p.recu = true; ok = true; }
+    if (p && p.type !== 'bouc' && t && aliveOk(t) && t.n !== s.n && !p.recu) { p.sel = t.n; p.recu = true; ok = true; }
   }
   return ok;
 }
@@ -177,14 +184,15 @@ function compoActuelle() { return S.game ? S.game.comp : buildComposition(compo(
 function makePub() {
   const g = S.game, so = S.soiree || {}, st = S.setup;
   const pub = { v: 1, village: so.village || '', imgs: OL.imgs, mode: g ? g.mode : st.mode, comp: compoActuelle() };
+  if (so.auto) { pub.auto = 1; pub.hid = OL.uid; }
   if (S.screen === 'present' && S.present) { const it = S.present.list[S.present.idx]; pub.present = { r: it.id, n: it.n, i: S.present.idx + 1, t: S.present.list.length }; }
-  if (!g) return Object.assign(pub, { phase: 'salon', roster: S.players.map(p => ({ id: p.id, name: p.name })) });
+  if (!g) return Object.assign(pub, { phase: 'salon', roster: S.players.map(p => (p.robot ? { id: p.id, name: p.name, b: 1 } : { id: p.id, name: p.name })) });
   const fin = !!g.ended;
   pub.phase = fin ? 'fin' : 'jeu'; pub.gid = g.id;
   pub.seats = g.seats.map(x => {
     const o = { id: x.id, n: x.n, name: x.name };
     if (aliveOk(x)) o.a = 1; if (x.out) o.o = 1; if (x.capitaine) o.c = 1; if (x.grp != null) o.g = x.grp; if (x.idiot) o.i = 1;
-    if (fin || x.shown || x.role === 'vv') o.r = x.role;
+    if (fin || x.shown || (x.role === 'vv' && !(x.voleur && g.night === 1 && currentStep().sec === 'nuit'))) o.r = x.role; // si le Voleur prend cette carte, on le voit au matin
     if (fin && isWolf(x)) o.w = 1; if (fin && x.lover) o.l = 1;
     return o;
   });
@@ -207,6 +215,7 @@ function makePub() {
     if (v.stage === 'clos' && v.res) Object.assign(pub.vote, { b: v.voters.filter(n => v.b[n] !== undefined).map(n => [n, v.b[n]]), voix: v.res.voix, corb: v.res.corbeau, elu: v.res.elu, ega: v.res.egalite, bouc: v.res.bouc && g.mode !== 'obscur' ? 1 : 0, cap: (g.seats.find(x => x.capitaine) || {}).n || (v.capN || 0) });
   }
   evPublic(g, s, pub);
+  if (g.auto) pubAuto(g, s, pub);
   return pub;
 }
 function textePublic(g, s) {
@@ -224,7 +233,7 @@ function textePublic(g, s) {
     case 'debat': return { t: s.sec === 'jour0' ? 'Premier jour' : 'Jour ' + g.night, s: 'Le village débat. Qui sont les loups ?' };
     case 'vote': return { t: s.second ? 'Deuxième vote' : s.fete ? `Vote ${s.fete}/2` : 'Le village vote', s: '' };
     case 'dusk': return { t: 'Le soleil se couche', s: `La nuit va tomber sur ${v}.` };
-    default: return { t: 'Nuit ' + g.night, s: `La nuit est tombée sur ${v}. Ferme les yeux.` };
+    default: return { t: 'Nuit ' + g.night, s: `La nuit est tombée sur ${v}.${g.auto ? '' : ' Ferme les yeux.'}` };
   }
 }
 /* La carte d'un joueur : son rôle et ce qu'il a appris, rien d'autre */
@@ -232,15 +241,15 @@ function makePriv(x) {
   const g = S.game; if (!g || !x) return null;
   const s = currentStep(), nuit = s.sec === 'nuit', p = { g: g.id, n: x.n, r: x.role };
   // La nuit, rien ne bouge sur les téléphones : les changements apparaissent au matin
-  if (nuit && !g.ended && x.fige) Object.assign(p, x.fige); else {
+  if (nuit && !g.ended && x.fige && !g.auto) Object.assign(p, x.fige); else {
     if (x.voleur && x.role !== 'voleur') p.vol = 1;
     if (x.infected) p.inf = 1;
     if (x.role === 'enfant') { p.mod = x.model; if (x.converted) p.conv = 1; }
-    if (x.role === 'chienloup' && (g.night > 1 || !nuit) && s.sec !== 'prep') p.cl = x.wolfChoice ? 1 : 0;
+    if (x.role === 'chienloup' && (g.night > 1 || s.sec === 'matin' || s.sec === 'jour')) p.cl = x.wolfChoice ? 1 : 0;
     if (x.lover) { const o = g.seats.find(y => y.lover && y.n !== x.n); if (o) p.amour = o.n; }
     if (x.charmed) p.charme = g.seats.filter(y => y.charmed && y.n !== x.n).map(y => y.n);
     if (x.meute) p.meute = x.meute.filter(n => n !== x.n);
-    if ((x.role === 'soeurs' || x.role === 'freres') && (g.night > 1 || s.sec === 'matin' || s.sec === 'jour')) p.fam = g.seats.filter(y => y.role === x.role && y.n !== x.n).map(y => y.n);
+    if ((x.role === 'soeurs' || x.role === 'freres') && (g.night > 1 || s.sec === 'matin' || s.sec === 'jour' || (g.auto && nuit))) p.fam = g.seats.filter(y => y.role === x.role && y.n !== x.n).map(y => y.n);
     if (x.role === 'comedien') p.pow = g.flags.comPow;
     if (x.vu.length) p.vu = x.vu;
   }
@@ -248,7 +257,7 @@ function makePriv(x) {
   if (s.type === 'vote' && jugePeut(g, x)) p.juge = g.id + ':' + s.key;
   const pr = g.prompts[0];
   if (pr && pr.n === x.n && !pr.recu && (pr.type === 'chasseur' || pr.type === 'capitaine')) p.choix = { id: pr.id, k: pr.type };
-  return p;
+  return g.auto && !g.ended ? privAuto(g, x, p) : p;
 }
 // Au coucher, on fige ce que chacun sait déjà : voir makePriv
 function figerCartes(g) { const s = currentStep(); for (const x of g.seats) { x.fige = null; const p = makePriv(x); if (p) { delete p.g; delete p.n; delete p.choix; delete p.juge; delete p.vision; x.fige = p; } } return s; }
@@ -263,12 +272,25 @@ function publier() {
     const x = g && OL.joueurs[id] ? g.seats.find(y => y.id === id) : null, t = x ? JSON.stringify(makePriv(x)) : null;
     if ((OL.dejaPriv[id] === undefined ? '' : OL.dejaPriv[id]) !== t) { maj['priv/' + id] = t; OL.dejaPriv[id] = t; }
   }
+  if (S.soiree.auto) {
+    const C = canauxVoulus(), D = OL.dejaCanaux;
+    for (const k of new Set([...Object.keys(C), ...Object.keys(D)])) { const v = k in C ? C[k] : null; if (D[k] !== v) { maj[k] = v; if (v === null) delete D[k]; else D[k] = v; } }
+    setTimeout(chezMoi, 0); // après l'envoi : l'hôte s'abonne à ses discussions une fois ses droits écrits
+  }
   if (!Object.keys(maj).length) return;
   OL.dejaPub = texte;
   const gid = g ? g.id : '';
   if (OL.gid !== gid) { OL.gid = gid; Net.rafraichir(OL.code).catch(() => {}); } // la partie reste jeune : son code n'est pas repris
   const ici = OL;
-  Net.publier(OL.code, maj).catch(() => { if (OL === ici) { OL.dejaPub = null; OL.dejaPriv = {}; } });
+  Net.publier(OL.code, maj).catch(() => { if (OL === ici) { OL.dejaPub = null; OL.dejaPriv = {}; OL.dejaCanaux = {}; } });
+}
+
+// Sans narrateur : l'écran de jeu de l'hôte reçoit la même chose que les autres téléphones, sans passer par internet
+function chezMoi() {
+  if (!hote() || !solo()) return;
+  const g = S.game, x = g ? g.seats.find(y => y.id === OL.uid) : null;
+  surPriv(x ? makePriv(x) : null);
+  surPub(JSON.stringify(makePub()));
 }
 
 /* ───────── Images des cartes : du narrateur vers les joueurs ───────── */
@@ -303,10 +325,19 @@ async function pousserImages() {
 function surPub(t) {
   const p = t ? lireSur(t) : null; if (!p) return;
   const av = OL.pub; OL.pub = p;
-  if (!av || av.pas !== p.pas || (p.vote && (!av.vote || av.vote.id !== p.vote.id))) OL.sel = null;
+  if (!av || av.pas !== p.pas || (p.vote && (!av.vote || av.vote.id !== p.vote.id))) { OL.sel = null; OL.choix = {}; }
   if (av && av.gid !== p.gid) { OL.envoi = {}; S.vues = {}; }
-  recevoirImages(p.imgs || {});
+  if (!hote()) { recevoirImages(p.imgs || {}); if (p.auto && av) sonsPub(av, p); Audio2.apply(); }
+  majDiscussions();
   render();
+}
+function surPriv(v) {
+  const id = x => (x && x.act ? x.act.id : '') + (x && x.choix ? x.choix.id : '');
+  if (id(OL.priv) !== id(v)) {
+    OL.sel = null; OL.choix = {};
+    if (OL.pub && OL.pub.auto && id(v)) try { navigator.vibrate(180); } catch (e) {} // c'est ton tour
+  }
+  OL.priv = v;
 }
 let chargeImg = Promise.resolve();
 function recevoirImages(imgs) {
@@ -323,5 +354,6 @@ function recevoirImages(imgs) {
 }
 function envoyer(o) {
   Object.assign(OL.envoi, o); garderSession(); render();
+  if (hote()) { if (recevoir(OL.uid, OL.envoi)) changed(); return; } // sans narrateur, l'hôte joue aussi
   Net.envoyer(OL.code, JSON.stringify(OL.envoi)).catch(() => toast('Choix non envoyé. Vérifie ta connexion et réessaie.'));
 }

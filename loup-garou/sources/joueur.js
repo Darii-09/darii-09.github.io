@@ -36,21 +36,24 @@ document.addEventListener('keydown', e => { const el = e.target.closest && e.tar
 document.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') lacher(); });
 
 /* ───────── Le cercle vu par les joueurs ───────── */
+// Tant que la pièce tourne, on ne montre pas encore qui va mourir
+function enSursis(p) { const c = p.coin || (p.ev && p.ev.potion && p.ev.potion.coin); return c && p.rev && !coinDone(local(c.t)) ? p.rev.cards.map(x => x.n) : []; }
 function rondPub(opt) {
   opt = opt || {};
-  const p = OL.pub, seats = p.seats || (p.roster || []).map((x, i) => ({ id: x.id, n: i + 1, name: x.name, a: 1 })), v = p.vote, badge = opt.badge || {};
+  const p = OL.pub, sursis = enSursis(p), seats = p.seats || (p.roster || []).map((x, i) => ({ id: x.id, n: i + 1, name: x.name, a: 1, b: x.b })), v = p.vote, badge = opt.badge || {};
   return rondHtml(seats.map(x => {
+    if (sursis.includes(x.n)) x = Object.assign({}, x, { a: 1, r: undefined });
     const cache = p.rev && p.rev.cards.find(c => c.n === x.n && !c.u && !c.h), choix = opt.cands && opt.cands.includes(x.n);
     const m = [];
-    if (x.c) m.push(icon('crown', 'or')); if (x.g != null) m.push(icon(x.g ? 'sun' : 'moon')); if (x.i) m.push(icon('jester-hat'));
+    if (x.c) m.push(icon('crown', 'or')); if (x.g != null) m.push(icon(x.g ? 'sun' : 'moon')); if (x.i) m.push(icon('jester-hat')); if (x.b) m.push(icon('cog'));
     if (v && v.stage === 'ouvert' && v.fait.includes(x.n)) m.push(icon('check-mark', 'ok'));
     const zoo = seats.length <= 12 && p.ev && p.ev.zoo && x.a && p.ev.zoo[x.n];
     const corps = x.a ? (x.r ? roleArt(x.r, 'rond') : personne(x.n)) : x.r && !cache ? `${roleArt(x.r, 'rond')}${tombSvg()}` : tombSvg();
     return { n: x.n, name: x.id === OL.uid ? 'Toi' : x.name, dit: x.name + (x.a ? '' : ', mort') + (x.r && !cache ? ', ' + roleName(x.r) : ''),
-      cls: [x.a ? '' : 'mort', x.id === OL.uid ? 'moi' : '', choix ? 'choix' : opt.cands ? 'terne' : '', OL.sel === x.n && opt.cands ? 'pris' : ''].join(' '),
+      cls: [x.a ? '' : 'mort', x.id === OL.uid ? 'moi' : '', choix ? 'choix' : opt.cands ? 'terne' : '', opt.cands && (opt.pris ? opt.pris.includes(x.n) : OL.sel === x.n) ? 'pris' : ''].join(' '),
       dedans: corps, sous: (m.length ? `<span class="marques">${m.join('')}</span>` : '') + (badge[x.n] ? `<span class="badge-voix">${badge[x.n]}</span>` : '') + (zoo ? `<span class="zoo">${esc(zoo)}</span>` : ''),
-      act: choix ? `data-a="choisir" data-n="${x.n}"` : '' };
-  }), opt);
+      act: choix ? `data-a="${opt.agir || (opt.max ? 'pointer' : 'choisir')}" data-n="${x.n}" data-max="${opt.max || 1}"` : '' };
+  }), Object.assign({ sansMj: p.auto }, opt));
 }
 A.choisir = d => { OL.sel = OL.sel === +d.n ? null : +d.n; render(); };
 
@@ -58,53 +61,63 @@ A.choisir = d => { OL.sel = OL.sel === +d.n ? null : +d.n; render(); };
 function viewJoueur() {
   const p = OL.pub; if (!p) return `<div class="screen"><div class="tv"><div class="emblem big">${icon('wolf-howl')}</div><div class="occupe">Le village apparaît…</div></div></div>`;
   const moi = moiPub(), pr = OL.priv && OL.priv.g === p.gid ? OL.priv : null;
+  const hoteJoue = hote() && p.auto;
   const chip = p.phase === 'jeu' ? phaseLabel(p.nuit, p.sec) : { ic: 'campfire', t: p.phase === 'fin' ? 'Fin' : 'Salon' };
-  const c = p.phase === 'fin' ? { corps: `<div class="end">${finHtml(p.gagnant, `${p.village} · ${plural(p.nuits, 'nuit', 'nuits')}`, p.seats, p.pactes, moi ? moi.n : 0, p.raison)}<p class="attente">Le narrateur prépare la suite.</p></div>` }
+  const c = p.phase === 'fin' ? { corps: `<div class="end">${finHtml(p.gagnant, `${p.village} · ${plural(p.nuits, 'nuit', 'nuits')}`, p.seats, p.pactes, moi ? moi.n : 0, p.raison)}${hoteJoue ? '' : `<p class="attente">${p.auto ? esc(nomHote()) : 'Le narrateur'} prépare la suite.</p>`}${p.auto ? hDiscussion('v') : ''}</div>`,
+      bas: hoteJoue ? `<button class="btn primary big" data-a="versSalonOk">${icon('cycle')}Nouvelle partie</button><button class="btn small" data-a="endSoiree">Terminer</button>` : '' }
     : p.phase === 'salon' || p.present ? salonJoueur(p) : jeuJoueur(p, moi, pr);
-  return `<div class="jr"><header class="topbar"><span class="village">${esc(p.village)}</span><span class="phase-chip">${icon(chip.ic)}${esc(chip.t)}</span>${reseauHtml()}<span class="spacer"></span>
-      <button class="iconbtn" data-a="voirRoles" aria-label="Rôles de la partie">${icon('scroll-unfurled')}</button><button class="iconbtn" data-a="menuJoueur" aria-label="Menu">${icon('hamburger-menu')}</button></header>
+  return `<div class="jr"><header class="topbar"><span class="village">${esc(p.village)}</span><span class="phase-chip">${icon(chip.ic)}${esc(chip.t)}</span>${reseauHtml()}<span class="spacer"></span>${p.auto ? boutonChat() : ''}
+      <button class="iconbtn" data-a="voirRoles" aria-label="Rôles de la partie">${icon('scroll-unfurled')}</button><button class="iconbtn" data-a="${hoteJoue ? 'menuHote' : 'menuJoueur'}" aria-label="Menu">${icon('hamburger-menu')}${hoteJoue && aVoir() ? `<i class="pastille">${aVoir()}</i>` : ''}</button></header>
+    ${p.auto ? alerteAuto(p) : ''}
     ${p.annonce && S.ui.annonceVue !== p.annonce.id ? `<button class="banner" data-a="annonceVue" data-id="${esc(p.annonce.id)}">${icon('scroll-unfurled', 'gold')}<span class="t">${esc(p.annonce.txt)}</span></button>` : ''}
     <main class="jr-scroll" data-keep-scroll="joueur">${c.corps}</main>
     ${c.bas ? `<footer class="jr-bas">${c.bas}</footer>` : ''}
     ${S.ui.carte && pr ? feuilleCarte(pr) : ''}</div>`;
 }
 A.annonceVue = d => { S.ui.annonceVue = d.id; render(); };
-const tete = (t, s) => `<div class="jr-tete"><h1>${esc(t)}</h1>${s ? `<p>${esc(s)}</p>` : ''}</div>`;
+const fr = s => String(s).replace(/ ([?!:;»])/g, '\u00a0$1').replace(/« /g, '«\u00a0'); // pas de « ? » seul en début de ligne
+const tete = (t, s) => `<div class="jr-tete"><h1>${esc(fr(t))}</h1>${s ? `<p>${esc(fr(s))}</p>` : ''}</div>`;
 const modeHtml = p => { const m = MODES.find(x => x.id === p.mode); return m ? `<div class="info">${icon(p.mode === 'clair' ? 'sun' : p.mode === 'obscur' ? 'moon' : 'candle-flame')} <b>${m.nom}.</b> ${m.d}</div>` : ''; };
 const rolesTries = comp => Object.keys(comp).sort((a, b) => ROLES.indexOf(ROLE[a]) - ROLES.indexOf(ROLE[b]));
 function rolesChips(p) { return `<div class="chips centre">${rolesTries(p.comp).map(id => `<button class="chip mini" data-a="voirRole" data-r="${id}">${roleArt(id)}${esc(roleName(id))}${p.comp[id] > 1 ? ` <span class="n">× ${p.comp[id]}</span>` : ''}</button>`).join('')}</div>`; }
 function salonJoueur(p) {
   if (p.present) return { corps: `<div class="jr-tete"><p>Rôle ${p.present.i} sur ${p.present.t}</p></div>${presentHtml(p.present.r, p.present.n)}` };
-  return { corps: `${tete('Bienvenue', `Tu es dans le village, ${OL.nom}. Le narrateur prépare la partie.`)}${rondPub()}<h2 class="jr-h">Rôles prévus</h2>${rolesChips(p)}${modeHtml(p)}` };
+  return { corps: `${tete('Bienvenue', `Tu es dans le village, ${OL.nom}. ${p.auto ? nomHote() : 'Le narrateur'} prépare la partie.`)}${rondPub()}${p.auto ? hDiscussion('v') : ''}<h2 class="jr-h">Rôles prévus</h2>${rolesChips(p)}${modeHtml(p)}` };
 }
 function jeuJoueur(p, moi, pr) {
   const carteBtn = `<button class="btn" data-a="ouvrirCarte">${icon('card-play')}Ma carte</button>`;
-  if (!moi) return { corps: `${tete(p.titre, 'La partie a commencé sans toi. Tu joueras la prochaine.')}${rondPub()}` };
+  if (!moi) return { corps: `${tete(p.type === 'dist' ? 'Partie en cours' : p.titre, 'La partie a commencé sans toi. Tu joueras la prochaine.')}${rondPub()}${p.auto ? hDiscussion('v') : ''}` };
   if (p.type === 'dist') {
     if (!pr) return { corps: tete('Ta carte', 'On te distribue une carte…') };
     const vu = p.vus.includes(moi.n) || OL.envoi.vu === p.gid;
     return { corps: `${tete('Ta carte', vu ? 'Tu l’as vue. Garde le secret.' : 'Regarde ton rôle en cachette.')}${carteCachee(pr)}${moi.g != null ? `<div class="info">Tu es dans le groupe <b>${GROUPES[moi.g]}</b> ${icon(moi.g ? 'sun' : 'moon')}, visible de tous.</div>` : ''}<p class="attente">${p.vus.length} / ${p.seats.length} prêts</p>`,
       bas: vu ? '' : `<button class="btn primary big" data-a="carteVue" ${S.ui.aVu ? '' : 'disabled'}>${icon('check-mark')}J’ai vu ma carte</button>` };
   }
-  if (pr && pr.choix) return choixJoueur(p, moi, pr.choix);
+  if (pr && pr.choix) return (p.auto ? choixAuto : choixJoueur)(p, moi, pr.choix);
   const mort = !moi.a;
+  if (p.type === 'nuit') return nuitAuto(p, moi, pr);
   if (p.sec === 'nuit') {
     if (pr && pr.vision) return { corps: `${tete('Ce que tu vois', nomPub(pr.vision.n))}<div class="jr-centre">${gameCard(pr.vision.r, { size: 'lg' })}</div>` };
     const ap = mort && p.appel;
     return { corps: `<div class="jr-nuit">${ap ? gameCard(ap.r || null, { name: ap.nom, icon: ap.ic, size: 'md' }) : `<div class="lune">${icon('wolf-howl')}</div>`}${tete('Nuit ' + p.nuit, mort ? 'Tu es mort. Regarde sans rien dire.' : 'Pose ton téléphone et ferme les yeux.')}</div>` };
   }
-  let h = '', bas = carteBtn, rond = null;
-  if (p.rev && (p.type === 'dawn' || p.type === 'vote' || p.type === 'event')) h += revelation(p);
+  let h = '', bas = carteBtn, rond = null; const J = p.auto ? jourAuto(p, moi, pr) : null;
+  if (p.rev && !enSursis(p).length && (p.type === 'dawn' || p.type === 'vote' || p.type === 'event')) h += revelation(p);
   if (p.type === 'ours') h += `<div class="jr-centre"><div class="gros-ico ${p.ours ? 'ours' : ''}">${icon('bear-head')}</div></div>`;
   if (p.somna) h += `<div class="jr-centre">${gameCard(p.somna, { size: 'md' })}</div>`;
   if (p.esprit) h += `<div class="esprit"><p>${p.esprit.n === moi.n ? 'Tu es le Spirite : lis la question à voix haute.' : `${esc(nomPub(p.esprit.n))} est le Spirite et demande :`}</p><blockquote>« ${esc(p.esprit.q)} »</blockquote>${p.esprit.r != null ? `<div class="grand-oui">${p.esprit.r ? 'Oui' : 'Non'}</div>` : ''}</div>`;
   if (p.ev) h += evJoueur(p, moi);
+  if (J) h += J.h;
+  if (p.fin && p.vote && p.vote.stage === 'ouvert') h += minuteur(p.fin);
   if (p.chrono) { const l = chronoPub(p); h += `<div class="jr-chrono ${l < 15000 ? 'low' : ''}" id="jrChrono">${fmtTime(l)}</div>`; }
   if (p.vote) { const x = voteJoueur(p, moi); h += x.h; rond = x.rond; if (x.bas) bas = x.bas + (x.seul ? '' : carteBtn); }
   if (p.type === 'dawn' && p.seats && ['ipdl', 'enfant', 'voleur', 'cupidon', 'flute', 'soeurs', 'freres'].some(k => p.comp[k]) && !mort) h += `<div class="info">Pense à regarder ta carte : elle a peut-être changé.</div>`;
   if (p.perdus) h += `<div class="info">${icon('broken-heart')} Les villageois n’ont plus leurs pouvoirs.</div>`;
+  if (J && J.bas) bas = J.bas;
+  // Pendant le débat, la discussion passe avant le cercle ; le reste du temps, elle vient après
+  const disc = J ? (p.sec === 'matin' ? '' : hDiscussion('v', mort ? 'Le village' : '')) + (mort ? hDiscussion('m', 'Entre morts') : '') : '', avant = p.type === 'debat';
   const vivants = p.seats.filter(x => x.a).length;
-  return { corps: `${tete(p.titre, mort ? (p.sous || 'Tu es mort : tu regardes, sans donner d’indice.') : p.sous)}${h}${rond || rondPub()}<p class="attente">${plural(vivants, 'habitant en vie', 'habitants en vie')}${mort ? ' · tu es mort' : ''}</p>`, bas };
+  return { corps: `${tete(p.titre, mort ? (p.sous || (p.auto ? 'Tu es mort : tu peux parler avec les autres morts.' : 'Tu es mort : tu regardes, sans donner d’indice.')) : p.sous)}${h}${avant ? disc : ''}${rond || rondPub()}<p class="attente">${plural(vivants, 'habitant en vie', 'habitants en vie')}${mort ? ' · tu es mort' : ''}</p>${avant ? '' : disc}`, bas };
 }
 function choixJoueur(p, moi, c) {
   const L = p.seats.filter(x => x.a && x.n !== moi.n).map(x => x.n), fait = OL.envoi.choix && OL.envoi.choix.id === c.id, h = c.k === 'chasseur';
@@ -135,7 +148,7 @@ function voteJoueur(p, moi) {
   }
   if (v.stage === 'clos') {
     const b = {}; v.voix.forEach(([n, x]) => { b[n] = x; });
-    const dit = !v.voix.length ? 'Aucune voix.' : v.bouc ? `Égalité : le Bouc émissaire est désigné, c’est ${nomPub(v.elu)}.` : v.ega && !v.elu ? `Égalité entre ${listePub(v.ega)}.` : v.elu ? (elim ? `${v.ega ? 'Égalité : ' : ''}${nomPub(v.elu)} est désigné.` : `${nomPub(v.elu)} est élu Capitaine.`) : '';
+    const dit = !v.voix.length ? 'Aucune voix.' : v.bouc ? `Égalité : le Bouc émissaire est désigné, c’est ${nomPub(v.elu)}.` : v.ega && !v.elu ? `Égalité entre ${listePub(v.ega)}.` : v.elu ? (elim ? `Le village désigne ${nomPub(v.elu)}.` : `${nomPub(v.elu)} devient Capitaine.`) : '';
     return { h: `${v.b.length ? `<div class="task"><div class="tt">${icon('vote')}${esc(dit)}</div>${voixHtml(nomPub, v.voix, v.b, v.corb, v.cap, v.kind)}</div>` : ''}`, rond: rondPub({ badge: b }) };
   }
   const ec = p.eclair ? `<div class="ev-eclair go" id="jrEclair">${eclairLabel(maintenant() - p.eclair)}</div>` : '';
@@ -170,17 +183,19 @@ function evJoueur(p, moi) {
       if (P.coin) h += coinHtml(P.coin.res, COIN_FACES.potion, local(P.coin.t));
     }
   } else h += `<div class="chips centre"><span class="evtag">${icon(EVENT[e.id].icon)}${esc(EVENT[e.id].title)}</span></div>`;
-  if (e.zoo && e.zoo[moi.n] && moi.a) h += `<div class="info">Ton animal : <b>${esc(e.zoo[moi.n])}</b>. Fais son cri avant de parler.</div>`;
+  if (e.zoo && e.zoo[moi.n] && moi.a) h += `<div class="info">Ton animal : <b>${esc(e.zoo[moi.n])}</b>. ${p.auto ? 'Son cri part tout seul devant tes messages.' : 'Fais son cri avant de parler.'}</div>`;
   if (e.zoo && e.carte && p.seats.length > 12) h += `<div class="chips centre">${p.seats.filter(x => x.a && e.zoo[x.n]).map(x => `<span class="chip mini">${esc(x.name)} <span class="n">${esc(e.zoo[x.n])}</span></span>`).join('')}</div>`;
+  if (e.perdue) h += `<div class="info">Personne n’a décidé : la potion se renverse.</div>`;
   if (e.immune) h += `<div class="info">${icon('standing-potion')} <b>${esc(nomPub(e.immune))}</b> ne peut pas être éliminé aujourd’hui.</div>`;
   return h;
 }
 
 /* ───────── Compteurs ───────── */
 function chronoPub(p) { return p.chrono.fin ? Math.max(0, p.chrono.fin - maintenant()) : p.chrono.reste; }
-function joueurBouge() { const p = OL.pub; return !!(p && p.phase === 'jeu' && ((p.chrono && p.chrono.fin) || (p.eclair && p.vote && p.vote.stage !== 'clos'))); }
+function joueurBouge() { const p = OL.pub; return !!(p && p.phase === 'jeu' && ((p.chrono && p.chrono.fin) || (p.eclair && p.vote && p.vote.stage !== 'clos') || document.querySelector('[data-fin]:not([hidden])'))); }
 function tickJoueur() {
   const p = OL.pub, c = document.getElementById('jrChrono'), e = document.getElementById('jrEclair');
+  document.querySelectorAll('[data-fin]').forEach(x => { const l = +x.dataset.fin - maintenant(); x.textContent = fmtTime(l); x.classList.toggle('low', l < 10000); });
   if (c && p.chrono) { const l = chronoPub(p); c.textContent = fmtTime(l); c.classList.toggle('low', l < 15000); }
   if (e && p.eclair) { const el = maintenant() - p.eclair; e.textContent = eclairLabel(el); e.className = 'ev-eclair ' + eclairCls(el); }
 }
@@ -188,6 +203,6 @@ function tickJoueur() {
 /* ───────── Rôles et menu ───────── */
 A.voirRoles = () => openDialog({ title: 'Rôles de la partie', html: `<div class="menu-list">${rolesTries(OL.pub.comp).map(id => `<details class="role-det"><summary>${roleArt(id)}<b>${esc(roleFull(id))}${OL.pub.comp[id] > 1 ? ' × ' + OL.pub.comp[id] : ''}</b></summary><p>${esc(ROLE_LONG[id] || ROLE[id].desc)}</p></details>`).join('')}</div>${OL.pub.comp.voleur ? '<p class="muted">Avec le Voleur, deux de ces cartes sont restées au centre.</p>' : ''}${modeHtml(OL.pub)}`, buttons: [{ label: 'Fermer', a: 'closeDialog', cls: 'primary' }] });
 A.voirRole = d => openDialog({ title: roleFull(d.r), text: ROLE_LONG[d.r] || ROLE[d.r].desc, buttons: [{ label: 'Fermer', a: 'closeDialog', cls: 'primary' }] });
-A.menuJoueur = () => openDialog({ title: `Partie ${OL.code}`, html: `<div class="menu-list"><button class="btn" data-a="partager">${icon('entry-door')}Inviter quelqu’un</button><button class="btn" data-a="quitterPartie">${icon('exit-door')}Quitter la partie</button></div>`, buttons: [{ label: 'Fermer', a: 'closeDialog' }] });
+A.menuJoueur = () => openDialog({ title: `Partie ${OL.code}`, html: `<div class="menu-list"><button class="btn" data-a="partager">${icon('entry-door')}Inviter quelqu’un</button>${OL.pub && OL.pub.auto ? `<button class="btn" data-a="menuSon">${icon('sound-on')}Son et musique</button>` : ''}<button class="btn" data-a="quitterPartie">${icon('exit-door')}Quitter la partie</button></div>`, buttons: [{ label: 'Fermer', a: 'closeDialog' }] });
 A.quitterPartie = () => openDialog({ title: 'Quitter la partie ?', text: 'Tu pourras revenir avec le même code et le même prénom.', buttons: [{ label: 'Rester', a: 'closeDialog' }, { label: 'Quitter', a: 'quitterPartieOk', cls: 'primary' }] });
 A.quitterPartieOk = () => { Net.quitter(OL.code).catch(() => {}); sortir(); };

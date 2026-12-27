@@ -1,7 +1,7 @@
 // Liaison avec Firebase. Le reste du site ne connaît que ces fonctions (window.Net).
 import { initializeApp } from 'firebase/app';
 import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence, signInAnonymously, connectAuthEmulator } from 'firebase/auth';
-import { getDatabase, connectDatabaseEmulator, ref, get, set, update, remove, onValue, onDisconnect, serverTimestamp } from 'firebase/database';
+import { getDatabase, connectDatabaseEmulator, ref, get, set, push, query, limitToLast, update, remove, onValue, onDisconnect, serverTimestamp } from 'firebase/database';
 import qrcode from 'qrcode-generator';
 
 const LETTRES = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -41,13 +41,14 @@ export async function lire(code) {
 }
 export const rejoindre = (code, nom) => delai(set(p(code, 'joueurs/' + uid), { nom, en: true, t: serverTimestamp() }));
 
-export function ecouter(code, hote, cb) {
+// hote : fait tourner la partie. present : a sa place parmi les joueurs (le narrateur, lui, n'en a pas)
+export function ecouter(code, hote, present, cb) {
   const stop = [];
   const suivre = (r, fn) => stop.push(onValue(r, s => fn(s.val()), e => cb.erreur && cb.erreur(e)));
   suivre(ref(db, '.info/serverTimeOffset'), v => { offset = v || 0; });
   suivre(ref(db, '.info/connected'), async on => {
     cb.etat(!!on);
-    if (!on || hote) return;
+    if (!on || !present) return;
     const en = p(code, 'joueurs/' + uid + '/en');
     try { await onDisconnect(en).set(false); await set(en, true); } catch (e) { /* retiré de la partie entre-temps */ }
   });
@@ -63,6 +64,10 @@ export function ecouter(code, hote, cb) {
 export const publier = (code, maj) => update(p(code), maj);
 export const rafraichir = code => set(p(code, 'cree'), serverTimestamp());
 export const envoyer = (code, texte) => set(p(code, 'envois/' + uid), texte);
+// Discussions : v le village, l les loups, m les morts, s les Sœurs, f les Frères
+export const message = (code, canal, m) => push(p(code, 'chat/' + canal), { u: uid, m, t: serverTimestamp() });
+export const systeme = (code, m) => push(p(code, 'chat/v'), { u: '*', m, t: serverTimestamp() });
+export const suivreChat = (code, canal, fn, fini) => onValue(query(p(code, 'chat/' + canal), limitToLast(200)), s => fn(s.val() || {}), fini);
 export const image = async (code, role) => (await delai(get(p(code, 'img/' + role)), 30000)).val();
 export const poserImage = (code, role, v) => set(p(code, 'img/' + role), v);
 export const retirer = (code, id) => update(p(code), { ['joueurs/' + id]: null, ['priv/' + id]: null, ['envois/' + id]: null });

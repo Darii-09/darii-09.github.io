@@ -68,7 +68,7 @@ function newGame(setup, joueurs) {
     night: 1, stepKey: null, started: Date.now(), powersLost: false, ended: null, pendingDawn: [],
     angeDay: !!comp.ange, dawnDone: false, juge2: false, announce: null, suggest: null, vus: {},
     ev: evInit(setup.events),
-    seats: joueurs.map((j, i) => Object.assign(newSeat(i + 1), { id: j.id, name: j.name, local: !!j.local, role: sieges[i] })),
+    seats: joueurs.map((j, i) => Object.assign(newSeat(i + 1), { id: j.id, name: j.name, local: !!j.local, robot: !!j.robot, role: sieges[i] })),
     flags: { gmlActive: true, infectUsed: false, witchLife: true, witchDeath: true, renardOn: true, judgeUsed: false,
       salvLast: null, squatLast: null, center: centre, voleurTook: null, comPow: comp.comedien ? pouvoirsComedien(comp) : [], questions: [] },
     na: newNightActions(), prompts: [], ballots: {}, votes: {}, voteSel: {}, chainNotes: [], dernierVote: null, votants: null,
@@ -378,9 +378,10 @@ function buildSteps(g) {
     steps.push({ key: 'j0-debat', sec: 'jour0', type: 'debat', title: 'Débat' });
     steps.push({ key: 'j0-vote', sec: 'jour0', type: 'vote', title: 'Vote', day0: true });
   }
-  steps.push({ key: `n${N}-tombe`, sec: 'nuit', type: 'nightfall', title: 'La nuit tombe' });
+  // Sans narrateur, la nuit est une seule étape : meneur.js y fait agir les rôles par vagues
+  steps.push(g.auto ? { key: `n${N}-nuit`, sec: 'nuit', type: 'nuit', title: 'La nuit' } : { key: `n${N}-tombe`, sec: 'nuit', type: 'nightfall', title: 'La nuit tombe' });
   const calls = [];
-  for (const c of CALLS) { if (callActive(g, c, N)) calls.push({ c }); else if (appelFantome(g, c, N)) calls.push({ c, ghost: true }); }
+  if (!g.auto) for (const c of CALLS) { if (callActive(g, c, N)) calls.push({ c }); else if (appelFantome(g, c, N)) calls.push({ c, ghost: true }); }
   calls.sort((a, b) => a.c.order - b.c.order);
   // 1re nuit : le Cuisinier et la Voyante en dernier (le Voleur et le Chien-Loup ont alors choisi)
   if (N === 1) for (const k of ['cuisinier', 'voyante']) { const i = calls.findIndex(x => x.c.key === k); if (i >= 0) calls.push(calls.splice(i, 1)[0]); }
@@ -391,10 +392,10 @@ function buildSteps(g) {
   if (g.na.gq && g.na.gq.q && g.na.gq.n != null) steps.push({ key: `n${N}-esprit`, sec: 'matin', type: 'esprit', title: 'Question aux morts' });
   const ev = g.ev && g.ev.on ? g.ev : null;
   if (ev && evSeen(g) != null) steps.push({ key: `n${N}-somna`, sec: 'matin', type: 'somna', title: 'Somnambulisme' });
-  if (ev && N >= 2) steps.push({ key: `j${N}-event`, sec: 'jour', type: 'event', title: 'Événement' });
+  if (ev && N >= 2 && (!g.auto || g.auto.evJour === N)) steps.push({ key: `j${N}-event`, sec: 'jour', type: 'event', title: 'Événement' });
   const evJour = ev && ev.cur && ev.cur.day === N ? ev.cur.id : null;
   if (g.capitaine && N === 1) steps.push({ key: `j${N}-capitaine`, sec: 'jour', type: 'capitaine', title: 'Élection du Capitaine' });
-  if (g.garde) steps.push({ key: `j${N}-garde`, sec: 'jour', type: 'garde', title: 'Garde Champêtre' });
+  if (g.garde && !g.auto) steps.push({ key: `j${N}-garde`, sec: 'jour', type: 'garde', title: 'Garde Champêtre' });
   steps.push({ key: `j${N}-debat`, sec: 'jour', type: 'debat', title: 'Débat' });
   if (evJour === 'fete') {
     steps.push({ key: `j${N}-vote`, sec: 'jour', type: 'vote', title: 'Vote 1/2', fete: 1 });

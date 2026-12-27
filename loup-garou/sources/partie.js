@@ -21,6 +21,8 @@ function enterStep(key) {
   if (s.type === 'ours') { const gr = !!bearGrowls(g); g.bear = { night: g.night, growl: gr }; if (gr) Audio2.cue('ours'); }
   if (s.type === 'vote') { Audio2.cue('vote'); if (!g.ballots[s.key]) ouvrirVote(s); }
   if (s.type === 'capitaine' && !g.ballots[s.key] && !g.seats.some(x => x.capitaine)) ouvrirVote(s);
+  if (s.type === 'nuit') Audio2.cue('nuit');
+  if (g.auto) entrerAuto(s);
 }
 function goStep(delta, force) {
   const g = S.game, st = stepsNow(), idx = st.findIndex(x => x.key === g.stepKey), cur = st[idx];
@@ -667,10 +669,10 @@ A.seatFlag = d => {
 
 /* ───────── Joueurs et téléphones ───────── */
 A.gens = () => openDialog({ title: 'Joueurs', vue: () => {
-  const g = S.game; if (!g) return '';
+  const g = S.game; if (!g) return '<p>La partie n’a pas commencé.</p>';
   return `${S.attente.map(p => { const L = g.seats.filter(x => !x.local && !connecte(x.id)).sort((a, b) => (norm(b.name) === norm(p.name)) - (norm(a.name) === norm(p.name)));
     return `<div class="alert warn"><b>${esc(p.name)}</b> vient d’entrer avec le code.${L.length ? ` Si c’est quelqu’un de la partie sur un autre téléphone, donne-lui sa place :<div class="chips" style="margin-top:8px">${L.map(x => `<button class="chip" data-a="donnerPlace" data-id="${esc(p.id)}" data-n="${x.n}">${esc(x.name)}</button>`).join('')}</div>` : ' Il jouera à la prochaine partie.'}</div>`; }).join('')}
-    <div class="gens">${g.seats.map(x => `<div class="gens-l"><i class="point ${x.local ? 'local' : connecte(x.id) ? 'on' : ''}"></i><span>${esc(x.name)}</span><small>${x.local ? 'sans téléphone' : connecte(x.id) ? 'connecté' : 'hors ligne'}</small><button class="btn small ghost" data-a="carteLocale" data-n="${x.n}">Sa carte</button></div>`).join('')}</div>
+    <div class="gens">${g.seats.map(x => `<div class="gens-l"><i class="point ${x.local ? 'local' : connecte(x.id) ? 'on' : ''}"></i><span>${esc(x.name)}</span><small>${x.robot ? 'robot' : x.local ? 'sans téléphone' : connecte(x.id) ? 'connecté' : 'hors ligne'}</small>${g.auto ? (horsLigne(x) ? `<button class="btn small ${x.remplace ? 'on' : 'ghost'}" data-a="remplacer" data-n="${x.n}">${x.remplace ? 'Un robot joue' : 'Mettre un robot'}</button>` : '<i></i>') : `<button class="btn small ghost" data-a="carteLocale" data-n="${x.n}">Sa carte</button>`}</div>`).join('')}</div>
     <div class="row"><span class="grand-code petit">${esc(OL.code)}</span><button class="btn small" data-a="partager">Envoyer le lien</button></div>`; }, buttons: [{ label: 'Fermer', a: 'closeDialog', cls: 'primary' }] });
 A.donnerPlace = d => {
   const g = S.game, x = seat(g, +d.n), p = S.players.find(y => y.id === x.id), vieux = x.id;

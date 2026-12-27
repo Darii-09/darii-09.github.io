@@ -46,7 +46,7 @@ const Audio2 = {
     if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
     this.apply();
   },
-  local() { return OL.role !== 'invite'; }, // les téléphones des joueurs restent muets
+  local() { return OL.role !== 'invite' || !!(OL.pub && OL.pub.auto); }, // avec un narrateur, les téléphones des joueurs restent muets
   vol() { return S.settings; },
   apply() {
     if (!this.ctx) return;
@@ -57,7 +57,8 @@ const Audio2 = {
     this.mus.gain.setTargetAtTime(on && v.mus ? v.musVol * 0.5 : 0, t, 0.3);
     // ambiance selon la phase
     let sec = null;
-    if (this.local() && S.screen === 'game' && S.game) { const s = currentStep(); sec = s.sec === 'prep' ? null : s.sec; }
+    if (S.screen === 'joueur' && this.local()) sec = OL.pub && OL.pub.phase === 'jeu' && OL.pub.sec !== 'prep' ? OL.pub.sec : null;
+    else if (this.local() && S.screen === 'game' && S.game) { const s = currentStep(); sec = s.sec === 'prep' ? null : s.sec; }
     const want = !sec ? null : sec === 'nuit' ? 'nuit' : 'jour';
     if (want !== this.ambOn) this.setAmbience(want);
     const musWant = !!sec;

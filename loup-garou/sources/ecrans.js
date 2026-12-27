@@ -12,22 +12,24 @@ function viewHome() {
       ${brushSvg('under')}
       <div class="menu">
         ${reprise ? `<button class="btn primary" data-a="reprendre">${icon('play-button')}Reprendre la partie ${esc(sess.code)}</button>` : ''}
-        <button class="btn ${reprise ? '' : 'primary'}" data-a="mener">${icon('campfire')}Mener une partie</button>
-        <button class="btn ${reprise ? '' : ''}" data-a="versRejoindre">${icon('entry-door')}Rejoindre avec un code</button>
+        <button class="btn ${reprise ? '' : 'primary'}" data-a="mener">${icon('campfire')}Avec un narrateur</button>
+        <button class="btn" data-a="mener" data-auto="1">${icon('three-friends')}Sans narrateur</button>
+        <button class="btn" data-a="versRejoindre">${icon('entry-door')}Rejoindre avec un code</button>
         <button class="btn" data-a="settings">${icon('cog')}Images et sons</button>
       </div>
-      <p class="muted home-note">Une personne raconte la partie, les autres jouent sur leur téléphone. La version sans narrateur arrive ensuite.</p>
+      <p class="muted home-note">Avec un narrateur : vous êtes ensemble, l’un de vous raconte. Sans narrateur : chacun chez soi, l’appli mène la partie et tout le monde joue.</p>
     </div>
     <div class="home-right">${img ? `<img class="home-img" src="${esc(img)}" alt="">` : `<div class="home-emblem"><div class="disc"></div>${icon('wolf-howl')}</div>`}${boltsSvg('home')}</div>
   </div></div>`;
 }
-A.home = () => { S.ui.dialog = null; go(hote() ? (S.game ? (S.game.ended ? 'end' : 'game') : 'salon') : 'home'); };
+A.home = () => { S.ui.dialog = null; go(hote() ? ecranHote() : 'home'); };
 A.reprendre = () => { const s = lireJson(KEY_OL); if (s) reprendre(s); };
-A.mener = () => {
+A.mener = d => {
+  S.ui.auto = !!d.auto;
   if (S.soiree) return openDialog({ title: 'Nouvelle soirée ?', text: `La partie ${S.soiree.code} à ${S.soiree.village} sera fermée pour tout le monde.`, buttons: [{ label: 'Annuler', a: 'closeDialog' }, { label: 'Nouvelle soirée', a: 'menerOk', cls: 'primary' }] });
   A.menerOk();
 };
-A.menerOk = () => { S.ui.dialog = null; S.ui.villageInput = ''; S.ui.erreur = null; go('village'); };
+A.menerOk = () => { S.ui.dialog = null; S.ui.villageInput = ''; S.ui.erreur = null; S.ui.nomIn = S.ui.nomIn || lireNom(); go('village'); };
 A.versRejoindre = () => { S.ui.erreur = null; S.ui.nomIn = S.ui.nomIn || lireNom(); go('rejoindre'); };
 A.settings = () => go('settings');
 const lireNom = () => { try { return localStorage.getItem(KEY_NOM) || ''; } catch (e) { return ''; } };
@@ -38,10 +40,11 @@ function viewVillage() {
   return `<div class="screen"><div class="page etroite">
     <div class="page-head"><button class="iconbtn" data-a="quitterEcran" aria-label="Retour à l’accueil">${icon('exit-door')}</button><h2>Ton village</h2></div>
     <div class="panel">
+      ${S.ui.auto ? `<label class="field-label" for="nomIn">Ton prénom</label><input id="nomIn" class="text-input" style="margin-bottom:18px" type="text" maxlength="16" autocomplete="given-name" value="${esc(S.ui.nomIn || '')}" data-in="nomIn" data-enter="villageOk">` : ''}
       <label class="field-label" for="villageName">Nom du village</label>
       <input id="villageName" class="text-input" type="text" maxlength="40" autocomplete="off" placeholder="Thiercelieux" value="${esc(S.ui.villageInput)}" data-in="villageIn" data-enter="villageOk">
       <div class="suggestions">${VILLAGE_IDEAS.map(v => `<button class="btn small" data-a="villagePick" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div>
-      <p class="muted" style="margin:16px 0 0">Tu es le narrateur : garde cet appareil avec toi, c’est lui qui fait tourner la partie.</p>
+      <p class="muted" style="margin:16px 0 0">${S.ui.auto ? 'Tu joues comme les autres. Mais c’est ton appareil qui fait tourner la partie : garde cette page ouverte jusqu’à la fin.' : 'Tu es le narrateur : garde cet appareil avec toi, c’est lui qui fait tourner la partie.'}</p>
     </div>
     ${errHtml()}
     <div class="row" style="justify-content:flex-end;margin-top:20px"><button class="btn primary big" data-a="villageOk">Allumer le feu ${icon('campfire')}</button></div>
@@ -51,10 +54,12 @@ A.quitterEcran = () => { S.ui.erreur = null; go('home'); };
 A.villageIn = (d, el) => { S.ui.villageInput = el.value; };
 A.villagePick = d => { S.ui.villageInput = d.v; render(); };
 A.villageOk = async () => {
+  const auto = S.ui.auto, nom = (S.ui.nomIn || '').replace(/\s+/g, ' ').trim().slice(0, 16);
+  if (auto && !nom) { S.ui.erreur = 'Écris ton prénom.'; return render(); }
   const vieux = S.soiree && S.soiree.code;
-  if (hote()) { const c = OL.code; if (OL.stop) OL.stop(); OL = vide(); Net.fermer(c).catch(() => {}); }
+  if (hote()) { const c = OL.code; if (OL.stop) OL.stop(); viderDiscussions(); clearInterval(battement); OL = vide(); Net.fermer(c).catch(() => {}); }
   else if (vieux && CFG) { try { await chargerNet(); await Net.connecter(CFG); Net.fermer(vieux).catch(() => {}); } catch (e) {} }
-  creerSoiree((S.ui.villageInput || '').trim() || 'Thiercelieux');
+  creerSoiree((S.ui.villageInput || '').trim() || 'Thiercelieux', auto, nom);
 };
 
 /* ───────── Rejoindre ───────── */
@@ -85,13 +90,13 @@ A.rejoindreOk = () => {
 // places : [{ n, name, cls, dedans, sous, act }]
 function rondHtml(places, opt) {
   opt = opt || {};
-  return `<div class="feu-rond ${opt.cls || ''}" data-n="${places.length}"><div class="feu-tapis"></div>
+  return `<div class="feu-rond ${opt.cls || ''}" data-n="${places.length}" ${opt.sansMj ? 'data-sans="1"' : ''}><div class="feu-tapis"></div>
     <div class="feu-milieu">${opt.milieu || fireSvg()}</div>
     ${places.map(p => `<${p.act ? 'button' : 'div'} class="place ${p.cls || ''}" data-place="${p.n}" ${p.act || ''} aria-label="${esc(p.dit || p.name)}"><span class="corps">${p.dedans}</span>${p.sous || ''}<span class="nom">${esc(p.name)}</span></${p.act ? 'button' : 'div'}>`).join('')}
-    <span class="mj" data-mj="1">Narrateur</span></div>`;
+    ${opt.sansMj ? '' : '<span class="mj" data-mj="1">Narrateur</span>'}</div>`;
 }
 // N joueurs et le narrateur, à distance égale sur l'ovale : le narrateur en bas, la place 1 à sa gauche.
-// Tous les appareils utilisent ce calcul : le cercle est donc le même partout.
+// Sans narrateur, la place 1 est en bas. Tous les appareils utilisent ce calcul : le cercle est donc le même partout.
 function pointsOvale(N, rx, ry) {
   const M = 720, P = [], L = [0];
   for (let i = 0; i <= M; i++) { const th = (90 + i * 360 / M) * Math.PI / 180; P.push([rx * Math.cos(th), ry * Math.sin(th)]); if (i) L.push(L[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); }
@@ -100,16 +105,16 @@ function pointsOvale(N, rx, ry) {
   return { pts: out, pas: L[M] / (N + 1) };
 }
 function layoutRond(el) {
-  const N = +el.dataset.n, W = el.clientWidth; if (!W || !N) return;
+  const N = +el.dataset.n, W = el.clientWidth, sans = el.dataset.sans ? 1 : 0; if (!W || !N) return;
   // Plus il y a de monde, plus l'ovale est haut : chaque prénom garde sa place
   const H = Math.round(W * (N <= 8 ? 1 : Math.min(1.42, 1 + (N - 8) * .033))); el.style.height = H + 'px';
   let sz = Math.min(W * .165, 88), o;
-  for (let t = 0; t < 4; t++) { o = pointsOvale(N, W / 2 - sz * .6 - 6, H / 2 - sz * .7 - 10); sz = Math.max(26, Math.min(W * .165, 88, o.pas - 17)); }
+  for (let t = 0; t < 4; t++) { o = pointsOvale(N - sans, W / 2 - sz * .6 - 6, H / 2 - sz * .7 - 10); sz = Math.max(26, Math.min(W * .165, 88, o.pas - 17)); }
   el.style.setProperty('--sz', Math.round(sz) + 'px');
   el.style.setProperty('--large', Math.round(Math.max(sz * 1.5, 58)) + 'px');
   const poser = (x, k) => { x.style.left = (W / 2 + o.pts[k][0]) + 'px'; x.style.top = (H / 2 - 5 + o.pts[k][1]) + 'px'; };
-  el.querySelectorAll('[data-place]').forEach(x => poser(x, +x.dataset.place));
-  poser(el.querySelector('[data-mj]'), 0);
+  el.querySelectorAll('[data-place]').forEach(x => poser(x, +x.dataset.place - sans));
+  if (!sans) poser(el.querySelector('[data-mj]'), 0);
 }
 const personne = n => personSvg(PERSON_COLORS[(n - 1) % PERSON_COLORS.length]);
 
@@ -128,10 +133,10 @@ function pasPret() {
 function viewSalon() {
   if (!S.soiree) return viewHome();
   const st = compo(), c = buildComposition(st), non = pasPret(), pris = S.ui.placePrise;
-  const places = S.players.map((p, i) => ({ n: i + 1, name: p.name, cls: (pris === p.id ? 'prise ' : '') + (!p.local && !connecte(p.id) ? 'absent' : ''), dedans: personne(i + 1), act: `data-a="prendrePlace" data-id="${esc(p.id)}"`, sous: p.local ? `<span class="marque">${icon('card-play')}</span>` : '', dit: `${p.name}, place ${i + 1}` }));
+  const places = S.players.map((p, i) => ({ n: i + 1, name: p.name, cls: (pris === p.id ? 'prise ' : '') + (!p.local && !connecte(p.id) ? 'absent' : ''), dedans: personne(i + 1), act: `data-a="prendrePlace" data-id="${esc(p.id)}"`, sous: p.local ? `<span class="marque">${icon(p.robot ? 'cog' : 'card-play')}</span>` : '', dit: `${p.name}, place ${i + 1}` }));
   const roles = Object.keys(c.comp).sort((a, b) => ROLES.indexOf(ROLE[a]) - ROLES.indexOf(ROLE[b]));
   return `<div class="screen" data-keep-scroll="salon"><div class="page salon">
-    <div class="page-head"><h2>${esc(S.soiree.village)}</h2>${reseauHtml()}<button class="iconbtn" data-a="settings" aria-label="Images et sons">${icon('cog')}</button><button class="iconbtn" data-a="endSoiree" aria-label="Fermer la soirée">${icon('exit-door')}</button></div>
+    <div class="page-head"><h2>${esc(S.soiree.village)}</h2>${reseauHtml()}${solo() ? boutonChat() : ''}<button class="iconbtn" data-a="settings" aria-label="Images et sons">${icon('cog')}</button><button class="iconbtn" data-a="endSoiree" aria-label="Fermer la soirée">${icon('exit-door')}</button></div>
     <div class="salon-grille">
       <section class="panel inviter">
         <div><span class="field-label">Code de la partie</span><div class="grand-code">${esc(OL.code)}</div>
@@ -139,15 +144,18 @@ function viewSalon() {
         <div class="qr">${window.Net ? Net.qr(lienPartie()) : ''}</div>
       </section>
       <section class="salon-feu">
-        ${rondHtml(places)}
-        <p class="muted centre">${S.players.length < 2 ? 'Les joueurs apparaissent ici dès qu’ils entrent.' : pris ? 'Touche maintenant l’autre place : les deux joueurs échangent.' : 'Mets chacun à sa vraie place : touche un joueur, puis un autre pour les échanger. Le premier est à ta gauche.'}</p>
-        <div class="row centre">${pris ? `<button class="btn small" data-a="retirerJoueur">${icon('cross-mark')}Retirer ${esc((S.players.find(p => p.id === pris) || {}).name || '')}</button><button class="btn small ghost" data-a="lacherPlace">Laisser</button>`
-          : `<button class="btn small" data-a="ajouterLocal" ${S.players.length >= MAXJ ? 'disabled' : ''}>${icon('card-play')}Ajouter un joueur sans téléphone</button>${S.players.length > 2 ? `<button class="btn small ghost" data-a="melangerPlaces">Mélanger</button>` : ''}`}</div>
+        ${rondHtml(places, { sansMj: solo() })}
+        <p class="muted centre">${S.players.length < 2 ? 'Les joueurs apparaissent ici dès qu’ils entrent.' : pris ? 'Touche maintenant l’autre place : les deux joueurs échangent.' : solo() ? 'Ce cercle est le même sur tous les téléphones. Touche deux joueurs pour échanger leurs places.' : 'Mets chacun à sa vraie place : touche un joueur, puis un autre pour les échanger. Le premier est à ta gauche.'}</p>
+        <div class="row centre">${pris ? `${pris === OL.uid ? '' : `<button class="btn small" data-a="retirerJoueur">${icon('cross-mark')}Retirer ${esc((S.players.find(p => p.id === pris) || {}).name || '')}</button>`}<button class="btn small ghost" data-a="lacherPlace">Laisser</button>`
+          : `${solo() ? `<button class="btn small" data-a="ajouterRobot" ${S.players.length >= MAXJ ? 'disabled' : ''}>${icon('cog')}Ajouter un robot</button>${S.players.some(p => p.robot) ? '<button class="btn small ghost" data-a="retirerRobots">Retirer les robots</button>' : ''}` : `<button class="btn small" data-a="ajouterLocal" ${S.players.length >= MAXJ ? 'disabled' : ''}>${icon('card-play')}Ajouter un joueur sans téléphone</button>`}${S.players.length > 2 ? `<button class="btn small ghost" data-a="melangerPlaces">Mélanger</button>` : ''}`}</div>
+        ${solo() ? hDiscussion('v') : ''}
       </section>
       <section class="panel">
         <span class="field-label">Quand quelqu’un meurt</span>
         <div class="modes">${MODES.map(m => `<button class="mode-choix ${S.setup.mode === m.id ? 'sel' : ''}" data-a="setMode" data-m="${m.id}" aria-pressed="${S.setup.mode === m.id}"><b>${m.nom}</b><span>${m.d}</span></button>`).join('')}</div>
       </section>
+      ${solo() ? `<section class="panel"><span class="field-label">Rythme</span><div class="modes trois">${RYTHMES.map(r => `<button class="mode-choix ${S.setup.rythme === r.id ? 'sel' : ''}" data-a="setRythme" data-r="${r.id}" aria-pressed="${S.setup.rythme === r.id}"><b>${r.nom}</b><span>${r.d}</span></button>`).join('')}</div>
+        <p class="muted" style="margin:10px 0 0">On passe plus vite dès que tout le monde est prêt. Les robots jouent au hasard, pour essayer ou compléter la table.</p></section>` : ''}
       <section class="panel">
         <span class="field-label">Rôles · ${plural(st.players, 'joueur', 'joueurs')}, ${plural(st.wolves, 'loup', 'loups')}</span>
         <div class="chips roles-choisis">${roles.map(id => `<span class="chip mini">${roleArt(id)}${esc(roleName(id))}${c.comp[id] > 1 ? ` <span class="n">× ${c.comp[id]}</span>` : ''}</span>`).join('')}</div>
@@ -157,7 +165,7 @@ function viewSalon() {
     </div>
   </div>
   <div class="setup-bar visible"><div class="sb-info"><b>${plural(S.players.length, 'joueur', 'joueurs')}</b><span>${esc(non || 'Tout est prêt.')}</span></div>
-    <button class="btn primary" data-a="startGame" ${non ? 'disabled' : ''}>${icon('card-random')}${S.phone ? 'Distribuer' : 'Distribuer les rôles'}</button></div></div>`;
+    <button class="btn primary" data-a="startGame" ${non ? 'disabled' : ''}>${icon('card-random')}${solo() ? 'Commencer' : S.phone ? 'Distribuer' : 'Distribuer les rôles'}</button></div></div>`;
 }
 function reseauHtml() { return OL.perdu ? `<span class="reseau">Hors ligne</span>` : ''; }
 A.setMode = d => { S.setup.mode = d.m; Store.save(); publierBientot(); render(); };
@@ -227,7 +235,7 @@ function viewSetup() {
         <div class="group-title">Variantes</div>
         <div class="panel">
           <div class="toggle-row" style="border-top:0"><div><b>Capitaine</b><div class="muted" style="font-size:15px">Élu le 1er jour, sa voix compte double.</div></div><button class="switch ${st.capitaine ? 'on' : ''}" data-a="toggleOpt" data-o="capitaine" aria-pressed="${st.capitaine}" aria-label="Capitaine"></button></div>
-          <div class="toggle-row"><div><b>Garde Champêtre</b><div class="muted" style="font-size:15px">Chaque jour, peut lire une carte Nouvelle Lune. Il te faut les vraies cartes.</div></div><button class="switch ${st.garde ? 'on' : ''}" data-a="toggleOpt" data-o="garde" aria-pressed="${st.garde}" aria-label="Garde Champêtre"></button></div>
+          ${solo() ? '' : `<div class="toggle-row"><div><b>Garde Champêtre</b><div class="muted" style="font-size:15px">Chaque jour, peut lire une carte Nouvelle Lune. Il te faut les vraies cartes.</div></div><button class="switch ${st.garde ? 'on' : ''}" data-a="toggleOpt" data-o="garde" aria-pressed="${st.garde}" aria-label="Garde Champêtre"></button></div>`}
         </div>
         ${viewEventsSetup(S.setup, c.comp)}
       </div>
@@ -305,7 +313,11 @@ A.startGame = () => {
   S.ui.placePrise = null; S.present = null; S.ui.showRoles = false; S.ui.pick = null; S.ui.dialog = null;
   Undo.stack = [];
   S.game = newGame(compo(), S.players);
-  enterStep('dist'); keepAwake(); pousserImages(); go('game'); changed();
+  if (solo()) { // nouvelle partie : les discussions d'avant s'effacent
+    S.game.auto = { rythme: S.setup.rythme }; OL.envoi = {};
+    Net.publier(OL.code, { 'chat/v': null, 'chat/l': null, 'chat/m': null, 'chat/s': null, 'chat/f': null }).catch(() => {}); veillerAuto();
+  }
+  enterStep('dist'); keepAwake(); pousserImages(); go(ecranHote()); changed();
 };
 
 /* ───────── Présentation des rôles (sur tous les téléphones) ───────── */

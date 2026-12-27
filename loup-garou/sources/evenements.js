@@ -4,7 +4,7 @@ function evOn(g) { return !!(g && g.ev && g.ev.on); }
 function evToday(g) { const c = g && g.ev && g.ev.cur; return c && c.day === g.night ? c : null; }
 function evFamName(id) { const f = EVENT_FAMILIES.find(x => x.id === id); return f ? f.name : ''; }
 function evPool(g) { // les événements impossibles aujourd'hui sont écartés
-  return EVENTS.filter(e => !g.ev.off[e.id] && (e.mech === 'somna' ? !g.ev.somna && roleAlive(g, 'voyante') : e.mech === 'potion' ? living(g).length >= 2 : e.mech === 'fete' ? living(g).length >= 3 : true));
+  return EVENTS.filter(e => !g.ev.off[e.id] && !(g.auto && e.present) && (e.mech === 'somna' ? !g.ev.somna && roleAlive(g, 'voyante') : e.mech === 'potion' ? living(g).length >= 2 : e.mech === 'fete' ? living(g).length >= 3 : true));
 }
 function evImmune(g, n) { const c = evToday(g); return n != null && !!(c && c.data.immune === n); }
 function evSomnaActive(g) { return !!(evOn(g) && g.ev.somna && g.night >= g.ev.somnaFrom); }
@@ -130,7 +130,7 @@ A.evPacte = d => {
   const g = S.game, c = evToday(g), n = g.voteSel[d.k]; if (!c || n == null) return;
   const p = { n, day: g.night }; g.votes[d.k] = { none: true, pacte: n }; g.ev.pacts.push(p);
   c.data.pacts = Object.assign({}, c.data.pacts, { [d.k]: p }); c.locked = true;
-  annoncer(`${nm(g, n)} a pactisé avec le Diable : il survit.`); changed();
+  if (!g.auto) annoncer(`${nm(g, n)} a pactisé avec le Diable : il survit.`); changed();
 };
 A.evEclair = d => { const c = evToday(S.game); if (!c) return; c.data.eclair = { key: d.k, t: Date.now() }; c.locked = true; changed(); };
 function evEclairActive(g) { const c = evToday(g), ec = c && c.data.eclair, v = ec && g.ballots[ec.key]; return !!(v && v.stage !== 'clos'); }
@@ -163,11 +163,11 @@ function evPublic(g, s, pub) {
 
 /* ───────── Choix des événements ───────── */
 function viewEventsSetup(st, comp) {
-  const E = st.events, on = !!E.on, off = E.off || {}, n = EVENTS.filter(e => !off[e.id]).length;
-  const fams = EVENT_FAMILIES.map(f => `<div class="ev-fam"><span class="field-label">${esc(f.name)}</span><div class="chips">${EVENTS.filter(e => e.family === f.id).map(e => `<button class="chip ${off[e.id] ? '' : 'sel'}" data-a="evPick" data-e="${e.id}" aria-pressed="${!off[e.id]}" title="${esc(e.rule)}">${icon(off[e.id] ? 'cross-mark' : 'check-mark')}${esc(e.title)}</button>`).join('')}</div></div>`).join('');
+  const E = st.events, on = !!E.on, off = E.off || {}, ici = EVENTS.filter(e => !(solo() && e.present)), n = ici.filter(e => !off[e.id]).length; // sans narrateur : seulement ceux qui marchent à distance
+  const fams = EVENT_FAMILIES.map(f => `<div class="ev-fam"><span class="field-label">${esc(f.name)}</span><div class="chips">${ici.filter(e => e.family === f.id).map(e => `<button class="chip ${off[e.id] ? '' : 'sel'}" data-a="evPick" data-e="${e.id}" aria-pressed="${!off[e.id]}" title="${esc(e.rule)}">${icon(off[e.id] ? 'cross-mark' : 'check-mark')}${esc(e.title)}</button>`).join('')}</div></div>`).join('');
   const notes = []; if (on && !off.somnambule && !comp.voyante) notes.push('Somnambulisme ne sera jamais tiré : il n’y a pas de Voyante.'); if (on && !n) notes.push('Aucun événement coché : il n’y aura rien à tirer.');
-  return `<div class="group-title">Événements aléatoires <span class="n">${on ? `${n} / ${EVENTS.length}` : ''}</span></div><div class="panel ev-setup">
-    <div class="toggle-row" style="border-top:0"><div><b>Événements aléatoires</b><div class="muted" style="font-size:15px">À partir du 2e jour, tu peux en tirer un au hasard chaque matin.</div></div><button class="switch ${on ? 'on' : ''}" data-a="evToggle" aria-pressed="${on}" aria-label="Événements aléatoires"></button></div>
+  return `<div class="group-title">Événements aléatoires <span class="n">${on ? `${n} / ${ici.length}` : ''}</span></div><div class="panel ev-setup">
+    <div class="toggle-row" style="border-top:0"><div><b>Événements aléatoires</b><div class="muted" style="font-size:15px">${solo() ? 'À partir du 2e jour, l’appli en tire un environ un jour sur deux.' : 'À partir du 2e jour, tu peux en tirer un au hasard chaque matin.'}</div></div><button class="switch ${on ? 'on' : ''}" data-a="evToggle" aria-pressed="${on}" aria-label="Événements aléatoires"></button></div>
     ${on ? `${fams}${notes.map(x => `<div class="alert warn">${esc(x)}</div>`).join('')}<div class="toggle-row"><div><b>Pas de répétition</b><div class="muted" style="font-size:15px">Aucun événement ne revient tant que tous n’ont pas été tirés, sur toute la soirée.</div></div><button class="switch ${E.noRepeat !== false ? 'on' : ''}" data-a="evNoRepeat" aria-pressed="${E.noRepeat !== false}" aria-label="Pas de répétition"></button></div>` : ''}</div>`;
 }
 A.evToggle = () => { S.setup.events.on = !S.setup.events.on; apresReglage(); };
