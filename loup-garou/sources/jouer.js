@@ -170,10 +170,10 @@ function jourAuto(p, moi, pr) { // s'ajoute à l'écran de jour habituel
   let h = '', bas = null; const h0 = hote(), mene = h0 ? 'toi' : nomHote();
   if (p.verdict) h += `<div class="info">${esc(p.verdict)}</div>`;
   if (pr && pr.juge && moi.a) h += OL.envoi.juge === pr.juge ? `<div class="info">${icon('gavel')} Il y aura un deuxième vote.</div>` : `<div class="jr-deux">${gros('gavel', 'Exiger un 2e vote', 'pouvoir du Juge, une seule fois', `data-a="demanderVote" data-id="${pr.juge}"`, 'noir')}</div>`;
-  if (p.type === 'dusk' && p.libre) h += `<p class="attente">${h0 ? `Tu fais tomber la nuit quand tu veux, dans les ${lienHote}.` : `${esc(mene)} fera tomber la nuit. Vous pouvez encore parler.`}</p>`;
+  if (p.type === 'dusk' && p.libre) h += `<p class="attente">${h0 ? `Tu fais tomber la nuit quand tu veux, dans les ${lienHote}` : `${esc(mene)} fera tomber la nuit. Vous pouvez encore parler.`}</p>`;
   if (p.type === 'debat') {
     const pret = p.prets.includes(moi.n) || OL.envoi.pret === p.gid + ':' + p.pas, n = p.prets.length;
-    h += p.libre ? `<p class="attente">Temps libre. ${h0 ? `Tu ouvres le vote dans les ${lienHote}` : esc(mene) + ' ouvrira le vote'}. ${n > 1 ? n + ' joueurs sont prêts' : n ? 'Un joueur est prêt' : 'Personne n’est encore prêt'}.</p>` : `<p class="attente">${n} sur ${p.quota} prêts à voter${n >= p.quota ? '. Le vote commence.' : ''}</p>`;
+    h += p.libre ? `<p class="attente">Temps libre. ${n > 1 ? n + ' joueurs sont prêts' : n ? 'Un joueur est prêt' : 'Personne n’est encore prêt'} à voter. ${h0 ? `Tu ouvres le vote dans les ${lienHote}` : esc(mene) + ' ouvrira le vote.'}</p>` : `<p class="attente">${n} sur ${p.quota} prêts à voter${n >= p.quota ? '. Le vote commence.' : ''}</p>`;
     bas = `<button class="btn primary big" data-a="chatOuvrir" data-c="v" data-f="1">${icon('talk')}${moi.a ? 'Parler' : 'Lire'}</button>${moi.a ? `<button class="btn small" data-a="pretAVoter" ${pret ? 'disabled' : ''}>${pret ? 'Prêt' : 'Prêt à voter'}</button>` : `<button class="btn small" data-a="chatOuvrir" data-c="m" data-f="1">Entre morts</button>`}<button class="btn small ghost" data-a="ouvrirCarte" aria-label="Ma carte">${icon('card-play')}</button>`;
   }
   return { h, bas };
