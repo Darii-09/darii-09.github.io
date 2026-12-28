@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#4A1470">
+<title>Pifomètre</title>
+<meta name="description" content="Dessine, écris ou joue la comédie : les autres devinent ton chiffre au pif.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-60 -56 120 120'%3E%3Crect x='-60' y='-56' width='120' height='120' rx='26' fill='%23FFC933'/%3E%3Cpath d='M-7-26C-8-8-30-6-29 12c1 15 15 15 20 9 5 7 13 7 18 0 5 6 19 6 20-9C30-6 8-8 7-26z' fill='%23FF9A62'/%3E%3Cpath d='M0 24c-10-8-30-6-46 10 12 10 34 10 46 0 12 10 34 10 46 0C30 18 10 16 0 24z' fill='%232B0846'/%3E%3Cg fill='%23fff' stroke='%232B0846' stroke-width='6'%3E%3Ccircle cx='-25' cy='-24' r='18'/%3E%3Ccircle cx='25' cy='-24' r='18'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&family=Shrikhand&display=swap" rel="stylesheet">
+<style>
+__CSS__
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav id="barre" aria-label="Réactions" hidden></nav>
+<div id="vol" aria-hidden="true"></div>
+<section id="chat" role="dialog" aria-label="Discussion" hidden>
+  <header class="haut"><span class="ou">Discussion</span><button class="rond-btn" data-a="chatFermer" aria-label="Fermer la discussion"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+  <div id="chat-l" aria-live="polite"></div>
+  <form data-f="chatOk"><input maxlength="200" placeholder="Ton message" aria-label="Ton message" autocomplete="off" enterkeyhint="send"><button class="btn mini">Envoyer</button></form>
+</section>
+<div id="dial" hidden></div>
+<div id="toast" role="status" hidden></div>
+<script src="config.js"></script>
+<script src="net.js"></script>
+<script>
+__JS__
+</script>
+</body>
+</html>
