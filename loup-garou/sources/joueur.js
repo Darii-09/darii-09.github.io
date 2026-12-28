@@ -50,11 +50,11 @@ function rondPub(opt) {
     if (moi.amour === x.n) m.push(icon('hearts', 'secret')); if (moi.meute && moi.meute.includes(x.n)) m.push(icon('wolf-head', 'secret')); if (moi.fam && moi.fam.includes(x.n)) m.push(icon('two-shadows', 'secret')); if (moi.charme && moi.charme.includes(x.n)) m.push(icon('musical-notes', 'secret'));
     if (v && v.stage === 'ouvert' && v.fait.includes(x.n)) m.push(icon('check-mark', 'ok'));
     const zoo = seats.length <= 12 && p.ev && p.ev.zoo && x.a && p.ev.zoo[x.n];
-    const corps = x.a ? (x.r ? roleArt(x.r, 'rond') : personne(x.n)) : x.r && !cache ? `${roleArt(x.r, 'rond')}${tombSvg()}` : tombSvg();
+    const corps = x.a ? (x.r ? roleArt(x.r, 'rond') : visage(x.id, x.n)) : x.r && !cache ? `${roleArt(x.r, 'rond')}${tombSvg()}` : photoDe(x.id) ? visage(x.id, x.n) + tombSvg() : tombSvg();
     return { n: x.n, name: x.id === OL.uid ? 'Toi' : x.name, dit: x.name + (x.a ? '' : ', mort') + (x.r && !cache ? ', ' + roleName(x.r) : ''),
       cls: [x.a ? '' : 'mort', x.id === OL.uid ? 'moi' : '', choix ? 'choix' : opt.cands ? 'terne' : '', opt.cands && (opt.pris ? opt.pris.includes(x.n) : OL.sel === x.n) ? 'pris' : '', opt.autour && opt.autour.includes(x.n) ? 'autour' : ''].join(' '),
       dedans: corps + (opt.signe && opt.pris && opt.pris.includes(x.n) ? `<span class="signe ${opt.signe}">${icon(opt.signe)}</span>` : ''), sous: (m.length ? `<span class="marques">${m.join('')}</span>` : '') + (badge[x.n] ? `<span class="badge-voix">${badge[x.n]}</span>` : '') + (zoo ? `<span class="zoo">${esc(zoo)}</span>` : ''),
-      act: choix ? `data-a="${opt.agir || (opt.max ? 'pointer' : 'choisir')}" data-n="${x.n}" data-max="${opt.max || 1}"` : '' };
+      act: opt.libre ? `data-a="${opt.libre}" data-n="${x.n}"` : choix ? `data-a="${opt.agir || (opt.max ? 'pointer' : 'choisir')}" data-n="${x.n}" data-max="${opt.max || 1}"` : '' };
   }), Object.assign({ sansMj: p.auto }, opt));
 }
 A.choisir = d => { OL.sel = OL.sel === +d.n ? null : +d.n; render(); };
@@ -67,7 +67,7 @@ function viewJoueur() {
   const chip = p.phase === 'jeu' ? phaseLabel(p.nuit, p.sec) : { ic: 'campfire', t: p.phase === 'fin' ? 'Fin' : 'Salon' };
   const c = p.phase === 'fin' ? { corps: `<div class="end">${finHtml(p.gagnant, `${p.village} · ${plural(p.nuits, 'nuit', 'nuits')}`, p.seats, p.pactes, moi ? moi.n : 0, p.raison)}${hoteJoue ? '' : `<p class="attente">${p.auto ? esc(nomHote()) : 'Le narrateur'} prépare la suite.</p>`}${p.auto ? hDiscussion('v') : ''}</div>`,
       bas: hoteJoue ? `<button class="btn primary big" data-a="versSalonOk">${icon('cycle')}Nouvelle partie</button><button class="btn small" data-a="endSoiree">Terminer</button>` : '' }
-    : p.phase === 'salon' || p.present ? salonJoueur(p) : jeuJoueur(p, moi, pr);
+    : jAttends(p) && !moi ? hVerif() : p.phase === 'salon' || p.present ? salonJoueur(p) : jeuJoueur(p, moi, pr);
   return `<div class="jr ${c.cls || ''}"><header class="topbar"><span class="village">${esc(p.village)}</span><span class="phase-chip">${icon(chip.ic)}${esc(chip.t)}</span>${reseauHtml()}<span class="spacer"></span>${p.auto ? boutonChat() : ''}
       <button class="iconbtn" data-a="voirRoles" aria-label="Rôles de la partie">${icon('scroll-unfurled')}</button><button class="iconbtn" data-a="${hoteJoue ? 'menuHote' : 'menuJoueur'}" aria-label="Menu">${icon('hamburger-menu')}${hoteJoue && aVoir() ? `<i class="pastille">${aVoir()}</i>` : ''}</button></header>
     ${p.auto ? alerteAuto(p) : ''}${p.phase === 'jeu' ? hAttente(p, moi) : ''}
@@ -82,9 +82,11 @@ const tete = (t, s) => `<div class="jr-tete"><h1>${esc(fr(t))}</h1>${s ? `<p>${e
 const modeHtml = p => { const m = MODES.find(x => x.id === p.mode); return m ? `<div class="info">${icon(p.mode === 'clair' ? 'sun' : p.mode === 'obscur' ? 'moon' : 'candle-flame')} <b>${m.nom}.</b> ${m.d}</div>` : ''; };
 const rolesTries = comp => Object.keys(comp).sort((a, b) => ROLES.indexOf(ROLE[a]) - ROLES.indexOf(ROLE[b]));
 function rolesChips(p) { return `<div class="chips centre">${rolesTries(p.comp).map(id => `<button class="chip mini" data-a="voirRole" data-r="${id}">${roleArt(id)}${esc(roleName(id))}${p.comp[id] > 1 ? ` <span class="n">× ${p.comp[id]}</span>` : ''}</button>`).join('')}</div>`; }
+const hVerif = () => ({ corps: `<div class="jr-nuit"><div class="lune">${icon('campfire')}</div>${tete('Un instant', 'On vérifie que c’est bien toi avant de te rendre ta place…')}</div>` });
 function salonJoueur(p) {
   if (p.present) return { corps: `<div class="jr-tete"><p>Rôle ${p.present.i} sur ${p.present.t}</p></div>${presentHtml(p.present.r, p.present.n)}` };
-  return { corps: `${tete('Bienvenue', `Tu es dans le village, ${OL.nom}. ${p.auto ? nomHote() : 'Le narrateur'} prépare la partie.`)}${rondPub()}${p.auto ? hDiscussion('v') : ''}<h2 class="jr-h">Rôles prévus</h2>${rolesChips(p)}${modeHtml(p)}` };
+  return { corps: `${tete('Bienvenue', `Tu es dans le village, ${OL.nom}. ${p.auto ? nomHote() : 'Le narrateur'} prépare la partie.`)}${hAppli()}${hEchanges()}${rondPub({ libre: 'demanderPlace' })}<p class="attente">Touche quelqu’un pour demander à échanger vos places, ou touche-toi pour ta photo.</p>${p.auto ? hDiscussion('v') : ''}<h2 class="jr-h">Rôles prévus</h2>${rolesChips(p)}${modeHtml(p)}`,
+    bas: `<button class="btn primary big" data-a="tousRoles">${icon('scroll-unfurled')}Voir et proposer des rôles</button>` };
 }
 function jeuJoueur(p, moi, pr) {
   const carteBtn = `<button class="btn" data-a="ouvrirCarte">${icon('card-play')}Ma carte</button>`;
@@ -144,15 +146,16 @@ function voteJoueur(p, moi) {
   if (v.stage === 'clos') {
     const b = {}; v.voix.forEach(([n, x]) => { b[n] = x; });
     const dit = !v.voix.length ? 'Aucune voix.' : v.bouc ? `Égalité : le Bouc émissaire est désigné, c’est ${nomPub(v.elu)}.` : v.ega && !v.elu ? `Égalité entre ${listePub(v.ega)}.` : v.elu ? (elim ? `Le village désigne ${nomPub(v.elu)}.` : `${nomPub(v.elu)} devient Capitaine.`) : '';
-    return { h: `${v.b.length ? `<div class="task"><div class="tt">${icon('vote')}${esc(dit)}</div>${voixHtml(nomPub, v.voix, v.b, v.corb, v.cap, v.kind)}</div>` : ''}`, rond: rondPub({ badge: b }) };
+    return { h: `${v.b.length ? `<div class="task"><div class="tt">${icon('vote')}${esc(dit)}</div>${voixHtml(nomPub, v.voix, v.b, v.corb, v.cap, v.kind, v.mort)}</div>` : ''}`, rond: rondPub({ badge: b }) };
   }
   const ec = p.eclair ? `<div class="ev-eclair go" id="jrEclair">${eclairLabel(maintenant() - p.eclair)}</div>` : '';
   const compte = `<p class="attente">${v.fait.length} / ${v.voters.length} ont voté.${v.fait.length ? esc(manquants(v.voters.filter(n => !v.fait.includes(n)), moi)) : ''}${v.tour > 1 && v.cands.length < p.seats.filter(x => x.a).length ? ` · entre ${esc(listePub(v.cands))}` : ''}</p>`;
-  if (!v.voters.includes(moi.n)) return { h: ec + (moi.a ? `<div class="info">${moi.i ? 'L’Idiot du village ne vote plus.' : 'Le Bouc émissaire ne t’a pas donné le droit de voter aujourd’hui.'}</div>` : '') + compte };
+  const outre = v.mo && v.mo.includes(moi.n); // la Voix des morts
+  if (!v.voters.includes(moi.n) && !outre) return { h: ec + (moi.a ? `<div class="info">${moi.i ? 'L’Idiot du village ne vote plus.' : 'Le Bouc émissaire ne t’a pas donné le droit de voter aujourd’hui.'}</div>` : '') + compte };
   const mien = OL.envoi.vote && OL.envoi.vote.id === v.id ? OL.envoi.vote.t : null;
   if (mien != null && OL.change !== v.id) return { h: `${ec}<div class="info">${icon('check-mark')} ${mien ? `Tu votes ${elim ? 'contre' : 'pour'} <b>${esc(mien === moi.n ? 'toi' : nomPub(mien))}</b>.` : 'Tu votes blanc.'} <button class="lien" data-a="changerVote" data-id="${v.id}">Changer</button></div>${compte}` };
   const L = v.cands.filter(n => !elim || n !== moi.n);
-  return { h: ec + compte, rond: rondPub({ cands: L }), seul: true,
+  return { h: ec + (outre ? `<div class="info">${icon('tombstone')} <b>Voix des morts.</b> Vous comptez ensemble pour une voix : la plus choisie.</div>` : '') + compte, rond: rondPub({ cands: L }), seul: true,
     bas: `<button class="btn primary big" data-a="voter" data-id="${v.id}" ${OL.sel ? '' : 'disabled'}>${icon('vote')}${OL.sel ? `Voter ${elim ? 'contre' : 'pour'} ${esc(OL.sel === moi.n ? 'toi' : nomPub(OL.sel))}` : 'Touche quelqu’un'}</button><button class="btn small ghost" data-a="voterBlanc" data-id="${v.id}">Blanc</button><button class="btn small ghost" data-a="ouvrirCarte" aria-label="Ma carte">${icon('card-play')}</button>` };
 }
 A.voter = d => { if (OL.sel) { const t = OL.sel; OL.sel = null; OL.change = null; envoyer({ vote: { id: d.id, t } }); } };
@@ -198,6 +201,6 @@ function tickJoueur() {
 /* ───────── Rôles et menu ───────── */
 A.voirRoles = () => openDialog({ title: 'Rôles de la partie', html: `<div class="menu-list">${rolesTries(OL.pub.comp).map(id => `<details class="role-det"><summary>${roleArt(id)}<b>${esc(roleFull(id))}${OL.pub.comp[id] > 1 ? ' × ' + OL.pub.comp[id] : ''}</b></summary><p>${esc(ROLE_LONG[id] || ROLE[id].desc)}</p></details>`).join('')}</div>${OL.pub.comp.voleur ? '<p class="muted">Avec le Voleur, deux de ces cartes sont restées au centre.</p>' : ''}${modeHtml(OL.pub)}`, buttons: [{ label: 'Fermer', a: 'closeDialog', cls: 'primary' }] });
 A.voirRole = d => openDialog({ title: roleFull(d.r), text: ROLE_LONG[d.r] || ROLE[d.r].desc, buttons: [{ label: 'Fermer', a: 'closeDialog', cls: 'primary' }] });
-A.menuJoueur = () => openDialog({ title: `Partie ${OL.code}`, html: `<div class="menu-list"><button class="btn" data-a="partager">${icon('entry-door')}Inviter quelqu’un</button>${OL.pub && OL.pub.auto ? `<button class="btn" data-a="menuSon">${icon('sound-on')}Son et musique</button>` : ''}<button class="btn" data-a="quitterPartie">${icon('exit-door')}Quitter la partie</button></div>`, buttons: [{ label: 'Fermer', a: 'closeDialog' }] });
+A.menuJoueur = () => openDialog({ title: `Partie ${OL.code}`, html: `<div class="menu-list"><button class="btn" data-a="partager">${icon('entry-door')}Inviter quelqu’un</button><button class="btn" data-a="photo">${icon('photo-camera')}Ma photo</button>${OL.pub && OL.pub.auto ? `<button class="btn" data-a="menuSon">${icon('sound-on')}Son et musique</button>` : ''}<button class="btn" data-a="quitterPartie">${icon('exit-door')}Quitter la partie</button></div>`, buttons: [{ label: 'Fermer', a: 'closeDialog' }] });
 A.quitterPartie = () => openDialog({ title: 'Quitter la partie ?', text: 'Tu pourras revenir avec le même code et le même prénom.', buttons: [{ label: 'Rester', a: 'closeDialog' }, { label: 'Quitter', a: 'quitterPartieOk', cls: 'primary' }] });
 A.quitterPartieOk = () => { Net.quitter(OL.code).catch(() => {}); sortir(); };

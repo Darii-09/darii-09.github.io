@@ -197,7 +197,7 @@ function reminders(list) { return list.length ? `<div class="remind">${list.map(
 
 /* ───────── Révélations ───────── */
 // Chaque mort a une carte. hid : son rôle reste secret (mode obscur ou clair-obscur). up : le narrateur l'a retournée.
-const carteMort = (g, d) => ({ n: d.n, role: d.role, up: false, hid: !revelable(g, d.cause) });
+const carteMort = (g, d) => ({ n: d.n, role: d.role, up: false, hid: !revelable(g, d.cause, seat(g, d.n)) });
 function revealSet(died, extra) { const g = S.game; g.reveal = Object.assign({ id: uid(), key: g.stepKey, cards: died.map(d => carteMort(g, d)) }, extra || {}); }
 function revealAdd(died) { const g = S.game; if (!died.length) return; if (!g.reveal || g.reveal.key !== g.stepKey) revealSet([]); g.reveal.cards.push(...died.map(d => carteMort(g, d))); }
 function tourner(g, c) { if (c.up || c.hid) return false; c.up = true; const x = seat(g, c.n); if (x && !x.alive) x.shown = true; return true; }
@@ -220,6 +220,7 @@ function ouvrirVote(s, tour, cands, stage) {
   if (!stage && kind === 'elim' && evToday(g) && evToday(g).id === 'eclair' && !s.second) stage = 'attente';
   g.ballots[s.key] = newBallot(g, s.key, kind, cands || living(g).filter(x => kind === 'cap' || !evImmune(g, x.n)).map(x => x.n), tour || 1, stage);
   if (kind === 'elim') g.voteSel[s.key] = null;
+  if (g.auto && kind === 'elim' && !s.day0 && !s.second && s.fete !== 2 && (tour || 1) === 1 && bonusActif(g, 'voix')) Object.assign(g.ballots[s.key], { mo: g.seats.filter(x => !aliveOk(x) && !x.out && !x.local).map(x => x.n), bm: {} });
 }
 function fermerVote(v) {
   const g = S.game, s = stepsNow().find(x => x.key === v.key);
@@ -243,13 +244,13 @@ A.voterPourLuiOk = d => {
   changed();
 };
 // Résultat : combien de voix, et qui a voté pour qui. Le même pour le narrateur et les joueurs.
-function voixHtml(nom, voix, b, corb, capN, kind) {
+function voixHtml(nom, voix, b, corb, capN, kind, mort) {
   const blancs = b.filter(x => !x[1]).map(x => nom(x[0]));
   if (!voix.length && !blancs.length) return '';
   const max = voix.length ? voix[0][1] : 0;
   return `<div class="voix">${voix.map(([n, x]) => {
     const qui = b.filter(y => y[1] === n).map(y => nom(y[0]) + (kind === 'elim' && y[0] === capN ? ' (Capitaine, ×2)' : ''));
-    if (corb.includes(n)) qui.push('le Corbeau (+2)');
+    if (corb.includes(n)) qui.push('le Corbeau (+2)'); if (mort === n) qui.push('les morts (+1)');
     return `<div class="voix-l ${x === max ? 'max' : ''}"><b>${esc(nom(n))}</b><i style="--p:${Math.round(100 * x / max)}%"></i><span class="nb">${x}</span><small>${esc(qui.join(', '))}</small></div>`;
   }).join('')}${blancs.length ? `<div class="voix-l blanc"><b>Blanc</b><i style="--p:0%"></i><span class="nb">${blancs.length}</span><small>${esc(blancs.join(', '))}</small></div>` : ''}</div>`;
 }
@@ -478,7 +479,7 @@ function viewCamp(g, s) {
     if (!x.local && !dead && !connecte(x.id)) tags.push(`<span class="tag absent" title="Téléphone hors ligne">!</span>`);
     const show = vis || dead;
     const cls = ['seat', dead ? 'dead' : '', pickable ? 'pickable' : '', picked ? 'picked' : '', act && !pickable && !picked ? 'dim' : '', vis && isWolf(x) && !dead ? 'wolf' : ''].join(' ');
-    return `<button class="${cls}" data-a="seat" data-n="${x.n}" data-seat="${x.n}" aria-label="${esc(x.name + (show ? ', ' + roleName(x.role) : '') + (dead ? ', mort' : ''))}"><span class="sc">${show ? roleArt(x.role) : `<span>${esc(x.name[0].toUpperCase())}</span>`}</span>${dead && !x.out ? `<span class="deadmark">${tombSvg()}</span>` : ''}${tags.length ? `<span class="tags">${tags.join('')}</span>` : ''}<span class="rn"><b>${esc(x.name)}</b>${show && (!S.phone || innerWidth > 720) ? `<small>${esc(roleName(x.role))}</small>` : ''}</span></button>`;
+    return `<button class="${cls}" data-a="seat" data-n="${x.n}" data-seat="${x.n}" aria-label="${esc(x.name + (show ? ', ' + roleName(x.role) : '') + (dead ? ', mort' : ''))}"><span class="sc">${show ? roleArt(x.role) : (photoDe(x.id) ? `<img src="${photoDe(x.id)}" alt="" class="rart photo" draggable="false">` : `<span>${esc(x.name[0].toUpperCase())}</span>`)}</span>${dead && !x.out ? `<span class="deadmark">${tombSvg()}</span>` : ''}${tags.length ? `<span class="tags">${tags.join('')}</span>` : ''}<span class="rn"><b>${esc(x.name)}</b>${show && (!S.phone || innerWidth > 720) ? `<small>${esc(roleName(x.role))}</small>` : ''}</span></button>`;
   }).join('');
   const t = stepTexts(g, s), qui = quiSeReveille(g, s);
   const tasksHtml = tasks.map(tk => {
@@ -587,7 +588,7 @@ A.promptOk = () => {
   g.prompts.shift();
   if (p.type === 'chasseur') {
     const out = killSeat(g, p.sel, 'chasseur');
-    if (revelable(g, seat(g, p.n).deathCause)) { g.tir = { id: uid(), key: g.stepKey, de: p.n, n: p.sel }; Audio2.cue('tir'); } else Audio2.cue('mort');
+    if (revelable(g, seat(g, p.n).deathCause, seat(g, p.n))) { g.tir = { id: uid(), key: g.stepKey, de: p.n, n: p.sel }; Audio2.cue('tir'); } else Audio2.cue('mort');
     g.chainNotes.push(`${nm(g, p.n)}, le Chasseur, a tiré sur ${nm(g, p.sel)} (${roleName(seat(g, p.sel).role)}).`, ...out.notes);
     apresMorts(g, out); checkWin();
   } else { g.seats.forEach(x => { x.capitaine = x.n === p.sel; }); g.chainNotes.push(`${nm(g, p.sel)} devient Capitaine.`); }
@@ -603,7 +604,7 @@ function confirmDawn() {
   // Ce que chacun a appris cette nuit, écrit sur sa carte
   const meute = g.seats.filter(isWolf).map(x => x.n);
   g.seats.forEach(x => { if (isWolf(x) && aliveOk(x)) x.meute = meute; });
-  const voit = (x, n) => x && x.vu.push({ k: 'v', t: g.night, n, r: seerSees(seat(g, n).role) }), flaire = (x, n) => { const r = renardSniff(g, n); if (x) x.vu.push({ k: 'r', t: g.night, L: r.seats, ok: r.found ? 1 : 0 }); };
+  const voit = (x, n) => { const r = vueVoyante(g, n); if (x && r) x.vu.push({ k: 'v', t: g.night, n, r }); }, flaire = (x, n) => { const r = renardSniff(g, n); if (x) x.vu.push({ k: 'r', t: g.night, L: r.seats, ok: r.found ? 1 : 0 }); };
   if (na.voyante != null) voit(seatOf(g, 'voyante'), na.voyante);
   if (na.renard != null) flaire(seatOf(g, 'renard'), na.renard);
   if (g.night === 1 && roleAlive(g, 'cuisinier')) seatOf(g, 'cuisinier').vu.push({ k: 'c', t: 1, p: wolfPairs(g) });
@@ -611,6 +612,7 @@ function confirmDawn() {
   applyNightEffects(g, res);
   const out = { died: [], notes: [] };
   for (const d of res.deaths) killSeat(g, d.n, d.cause, out);
+  if (g.auto && bonusActif(g, 'noire')) out.died.forEach(d => { seat(g, d.n).cache = 1; });
   g.dawnDone = true; g.dawnInfo = { died: out.died, notes: res.notes.concat(out.notes) }; g.chainNotes = [];
   revealSet([]); apresMorts(g, out);
   if (g.night === 1 && out.died.some(d => d.role === 'ange')) g.suggest = { winner: 'ange', text: 'L’Ange est mort pendant la première nuit.' }; else checkWin();

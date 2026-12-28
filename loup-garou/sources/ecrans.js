@@ -40,7 +40,7 @@ function viewVillage() {
   return `<div class="screen"><div class="page etroite">
     <div class="page-head"><button class="iconbtn" data-a="quitterEcran" aria-label="Retour à l’accueil">${icon('exit-door')}</button><h2>Ton village</h2></div>
     <div class="panel">
-      ${S.ui.auto ? `<label class="field-label" for="nomIn">Ton prénom</label><input id="nomIn" class="text-input" style="margin-bottom:18px" type="text" maxlength="16" autocomplete="given-name" value="${esc(S.ui.nomIn || '')}" data-in="nomIn" data-enter="villageOk">` : ''}
+      ${S.ui.auto ? `<label class="field-label" for="nomIn">Ton prénom et ta photo</label><div class="nom-photo" style="margin-bottom:18px">${boutonPhoto()}<input id="nomIn" class="text-input" type="text" maxlength="16" autocomplete="given-name" value="${esc(S.ui.nomIn || '')}" data-in="nomIn" data-enter="villageOk"></div>` : ''}
       <label class="field-label" for="villageName">Nom du village</label>
       <input id="villageName" class="text-input" type="text" maxlength="40" autocomplete="off" placeholder="Thiercelieux" value="${esc(S.ui.villageInput)}" data-in="villageIn" data-enter="villageOk">
       <div class="suggestions">${VILLAGE_IDEAS.map(v => `<button class="btn small" data-a="villagePick" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div>
@@ -68,8 +68,8 @@ function viewRejoindre() {
   return `<div class="screen"><div class="page etroite">
     <div class="page-head"><button class="iconbtn" data-a="quitterEcran" aria-label="Retour à l’accueil">${icon('exit-door')}</button><h2>Rejoins le village</h2></div>
     <div class="panel" style="display:grid;gap:18px">
-      <div><label class="field-label" for="nomIn">Ton prénom</label>
-        <input id="nomIn" class="text-input" type="text" maxlength="16" autocomplete="given-name" value="${esc(S.ui.nomIn || '')}" data-in="nomIn" data-enter="rejoindreOk"></div>
+      ${hAppli()}<div><label class="field-label" for="nomIn">Ton prénom et ta photo</label>
+        <div class="nom-photo">${boutonPhoto()}<input id="nomIn" class="text-input" type="text" maxlength="16" autocomplete="given-name" value="${esc(S.ui.nomIn || '')}" data-in="nomIn" data-enter="rejoindreOk"></div></div>
       <div><label class="field-label" for="codeIn">Code de la partie</label>
         <input id="codeIn" class="text-input code-input" type="text" maxlength="5" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABCDE" value="${esc(code)}" data-in="codeIn" data-enter="rejoindreOk"></div>
       ${errHtml()}
@@ -133,7 +133,7 @@ function pasPret() {
 function viewSalon() {
   if (!S.soiree) return viewHome();
   const st = compo(), c = buildComposition(st), non = pasPret(), pris = S.ui.placePrise;
-  const places = S.players.map((p, i) => ({ n: i + 1, name: p.name, cls: (pris === p.id ? 'prise ' : '') + (!p.local && !connecte(p.id) ? 'absent' : ''), dedans: personne(i + 1), act: `data-a="prendrePlace" data-id="${esc(p.id)}"`, sous: p.local ? `<span class="marque">${icon(p.robot ? 'cog' : 'card-play')}</span>` : '', dit: `${p.name}, place ${i + 1}` }));
+  const places = S.players.map((p, i) => ({ n: i + 1, name: p.name, cls: (pris === p.id ? 'prise ' : '') + (!p.local && !connecte(p.id) ? 'absent' : ''), dedans: visage(p.id, i + 1), act: `data-a="prendrePlace" data-id="${esc(p.id)}"`, sous: p.local ? `<span class="marque">${icon(p.robot ? 'cog' : 'card-play')}</span>` : '', dit: `${p.name}, place ${i + 1}` }));
   const roles = Object.keys(c.comp).sort((a, b) => ROLES.indexOf(ROLE[a]) - ROLES.indexOf(ROLE[b]));
   return `<div class="screen" data-keep-scroll="salon"><div class="page salon">
     <div class="page-head"><h2>${esc(S.soiree.village)}</h2>${reseauHtml()}${solo() ? boutonChat() : ''}<button class="iconbtn" data-a="settings" aria-label="Images et sons">${icon('cog')}</button><button class="iconbtn" data-a="endSoiree" aria-label="Fermer la soirée">${icon('exit-door')}</button></div>
@@ -144,10 +144,11 @@ function viewSalon() {
         <div class="qr">${window.Net ? Net.qr(lienPartie()) : ''}</div>
       </section>
       <section class="salon-feu">
-        ${rondHtml(places, { sansMj: solo() })}
-        <p class="muted centre">${S.players.length < 2 ? 'Les joueurs apparaissent ici dès qu’ils entrent.' : pris ? 'Touche maintenant l’autre place : les deux joueurs échangent.' : solo() ? 'Ce cercle est le même sur tous les téléphones. Touche deux joueurs pour échanger leurs places.' : 'Mets chacun à sa vraie place : touche un joueur, puis un autre pour les échanger. Le premier est à ta gauche.'}</p>
+        ${solo() ? hEchanges() : ''}${rondHtml(places, { sansMj: solo() })}
+        <p class="muted centre">${S.players.length < 2 ? 'Les joueurs apparaissent ici dès qu’ils entrent.' : pris ? 'Touche maintenant l’autre place : les deux joueurs échangent.' : solo() ? 'Ce cercle est le même sur tous les téléphones. Touche deux joueurs pour échanger leurs places. Chacun peut aussi demander à changer.' : 'Mets chacun à sa vraie place : touche un joueur, puis un autre pour les échanger. Le premier est à ta gauche.'}</p>
         <div class="row centre">${pris ? `${pris === OL.uid ? '' : `<button class="btn small" data-a="retirerJoueur">${icon('cross-mark')}Retirer ${esc((S.players.find(p => p.id === pris) || {}).name || '')}</button>`}<button class="btn small ghost" data-a="lacherPlace">Laisser</button>`
           : `${solo() ? `<button class="btn small" data-a="ajouterRobot" ${S.players.length >= MAXJ ? 'disabled' : ''}>${icon('cog')}Ajouter un robot</button>${S.players.some(p => p.robot) ? '<button class="btn small ghost" data-a="retirerRobots">Retirer les robots</button>' : ''}` : `<button class="btn small" data-a="ajouterLocal" ${S.players.length >= MAXJ ? 'disabled' : ''}>${icon('card-play')}Ajouter un joueur sans téléphone</button>`}${S.players.length > 2 ? `<button class="btn small ghost" data-a="melangerPlaces">Mélanger</button>` : ''}`}</div>
+        <div class="row centre">${solo() ? `<button class="btn small ghost" data-a="photo">${icon('photo-camera')}Ma photo</button>` : ''}${S.players.some(p => !p.local && p.id !== OL.uid) ? `<button class="btn small ghost" data-a="passerHote">${icon('crown')}Changer d’hôte</button>` : ''}</div>
         ${solo() ? hDiscussion('v') : ''}
       </section>
       <section class="panel">
@@ -155,11 +156,12 @@ function viewSalon() {
         <div class="modes">${MODES.map(m => `<button class="mode-choix ${S.setup.mode === m.id ? 'sel' : ''}" data-a="setMode" data-m="${m.id}" aria-pressed="${S.setup.mode === m.id}"><b>${m.nom}</b><span>${m.d}</span></button>`).join('')}</div>
       </section>
       ${solo() ? `<section class="panel"><span class="field-label">Rythme</span><div class="modes quatre">${RYTHMES.map(r => `<button class="mode-choix ${S.setup.rythme === r.id ? 'sel' : ''}" data-a="setRythme" data-r="${r.id}" aria-pressed="${S.setup.rythme === r.id}"><b>${r.nom}</b><span>${r.d}</span></button>`).join('')}</div>
-        <p class="muted" style="margin:10px 0 0">Avec un chrono, on passe plus vite dès que tout le monde est prêt. Les robots jouent au hasard, pour essayer ou compléter la table.</p></section>` : ''}
+        <p class="muted" style="margin:10px 0 0">Avec un chrono, on passe plus vite dès que tout le monde est prêt. Les robots jouent au hasard, pour essayer ou compléter la table.</p></section>
+      <section class="panel"><span class="field-label">Mini-jeux des morts</span><div class="modes lignes">${MINI_MODES.map(m => `<button class="mode-choix ${S.setup.mini === m.id ? 'sel' : ''}" data-a="setMini" data-m="${m.id}" aria-pressed="${S.setup.mini === m.id}"><b>${m.nom}</b><span>${m.d}</span></button>`).join('')}</div></section>` : ''}
       <section class="panel">
         <span class="field-label">Rôles · ${plural(st.players, 'joueur', 'joueurs')}, ${plural(st.wolves, 'loup', 'loups')}</span>
         <div class="chips roles-choisis">${roles.map(id => `<span class="chip mini">${roleArt(id)}${esc(roleName(id))}${c.comp[id] > 1 ? ` <span class="n">× ${c.comp[id]}</span>` : ''}</span>`).join('')}</div>
-        ${S.setup.events.on ? `<p class="muted" style="margin:10px 0 0">Événements aléatoires activés.</p>` : ''}
+        ${S.setup.events.on ? `<p class="muted" style="margin:10px 0 0">Événements aléatoires activés.</p>` : ''}${hPropositions()}
         <div class="row" style="margin-top:14px"><button class="btn small primary" data-a="toSetup">${icon('card-play')}Choisir les rôles</button><button class="btn small" data-a="present">Présenter les rôles</button></div>
       </section>
     </div>
@@ -168,6 +170,7 @@ function viewSalon() {
     <button class="btn primary" data-a="startGame" ${non ? 'disabled' : ''}>${icon('card-random')}${solo() ? 'Commencer' : S.phone ? 'Distribuer' : 'Distribuer les rôles'}</button></div></div>`;
 }
 function reseauHtml() { return OL.perdu ? `<span class="reseau">Hors ligne</span>` : ''; }
+A.setMini = d => { S.setup.mini = d.m; Store.save(); render(); };
 A.setMode = d => { S.setup.mode = d.m; Store.save(); publierBientot(); render(); };
 A.prendrePlace = d => {
   const L = S.players, a = S.ui.placePrise;
@@ -231,7 +234,7 @@ function viewSetup() {
             <div class="stepper"><button class="btn" data-a="wolves" data-d="-1" aria-label="Un loup de moins">−</button><span class="val">${st.wolves}</span><button class="btn" data-a="wolves" data-d="1" aria-label="Un loup de plus">+</button></div>
             ${!S.setup.wolvesAuto ? `<button class="btn small ghost" style="margin-top:8px" data-a="wolvesAuto">Conseillé</button>` : ''}</div>
         </div>
-        ${groups}
+        ${hPropositions() ? `<div class="panel">${hPropositions()}</div>` : ''}${groups}
         <div class="group-title">Variantes</div>
         <div class="panel">
           <div class="toggle-row" style="border-top:0"><div><b>Capitaine</b><div class="muted" style="font-size:15px">Élu le 1er jour, sa voix compte double.</div></div><button class="switch ${st.capitaine ? 'on' : ''}" data-a="toggleOpt" data-o="capitaine" aria-pressed="${st.capitaine}" aria-label="Capitaine"></button></div>
@@ -314,7 +317,7 @@ A.startGame = () => {
   Undo.stack = [];
   S.game = newGame(compo(), S.players);
   if (solo()) { // nouvelle partie : les discussions d'avant s'effacent
-    S.game.auto = { rythme: S.setup.rythme }; OL.envoi = {}; OL.lu = [];
+    S.game.auto = { rythme: S.setup.rythme, mini: S.setup.mini }; OL.envoi = {}; OL.lu = [];
     Net.publier(OL.code, { 'chat/v': null, 'chat/l': null, 'chat/m': null, 'chat/s': null, 'chat/f': null, 'chat/a': null }).catch(() => {}); veillerAuto();
   }
   enterStep('dist'); keepAwake(); pousserImages(); go(ecranHote()); changed();
@@ -357,5 +360,5 @@ function finHtml(w, sous, seats, pactes, moi, raison) {
     ${pactes && pactes.length ? `<div class="panel ev-end"><b>${icon('devil-mask')} Pacte avec le Diable</b>${pactes.map(l => `<div>${esc(l)}</div>`).join('')}</div>` : ''}`;
 }
 A.versSalonOk = () => { S.game = null; S.ui.dialog = null; S.ui.showRoles = false; rangerJoueurs(); Store.save(); go('salon'); };
-A.endSoiree = () => openDialog({ title: 'Terminer la soirée ?', text: 'La partie se ferme pour tout le monde. Tes réglages, tes compos et tes images restent sur cet appareil.', buttons: [{ label: 'Annuler', a: 'closeDialog' }, { label: 'Terminer', a: 'endSoireeOk', cls: 'primary' }] });
+A.endSoiree = () => openDialog({ title: 'Terminer la soirée ?', text: 'La partie se ferme pour tout le monde. Tes réglages, tes compos et tes images restent sur cet appareil.', html: peutPasser() && eligibles().length ? `<div class="row"><button class="btn small" data-a="passerHote">${icon('crown')}Laisser la main à quelqu’un</button></div>` : '', buttons: [{ label: 'Annuler', a: 'closeDialog' }, { label: 'Terminer', a: 'endSoireeOk', cls: 'primary' }] });
 A.endSoireeOk = () => { Net.fermer(OL.code).catch(() => {}); sortir('Soirée terminée.'); };

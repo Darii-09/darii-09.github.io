@@ -52,7 +52,8 @@ export function ecouter(code, hote, present, cb) {
     const en = p(code, 'joueurs/' + uid + '/en');
     try { await onDisconnect(en).set(false); await set(en, true); } catch (e) { /* retiré de la partie entre-temps */ }
   });
-  suivre(p(code, 'hote'), v => { if (v === null) cb.fermee(); });
+  suivre(p(code, 'hote'), v => { if (v === null) cb.fermee(); else cb.hote(v); });
+  suivre(p(code, 'photo'), v => cb.photos(v || {}));
   suivre(p(code, 'joueurs'), v => cb.joueurs(v || {}));
   if (hote) suivre(p(code, 'envois'), v => cb.envois(v || {}));
   else {
@@ -68,11 +69,18 @@ export const envoyer = (code, texte) => set(p(code, 'envois/' + uid), texte);
 export const message = (code, canal, m) => push(p(code, 'chat/' + canal), { u: uid, m, t: serverTimestamp() });
 export const systeme = (code, m) => push(p(code, 'chat/v'), { u: '*', m, t: serverTimestamp() });
 export const suivreChat = (code, canal, fn, fini) => onValue(query(p(code, 'chat/' + canal), limitToLast(200)), s => fn(s.val() || {}), fini);
+// Photo de profil : elle s'efface toute seule quand l'appareil se déconnecte
+export async function photo(code, d) { const r = p(code, 'photo/' + uid); await onDisconnect(r).remove(); await set(r, d); }
+// Changement d'hôte : tout l'état de la partie va dans une boîte que seul le nouvel hôte peut ouvrir
+export const passer = (code, id, paquet, pub, nom) => delai(update(p(code), Object.assign({ hote: id, ['passe/' + id]: paquet, pub }, nom ? { ['joueurs/' + uid]: { nom, en: true, t: serverTimestamp() } } : {})), 20000);
+export const lirePasse = async code => (await delai(get(p(code, 'passe/' + uid)), 20000)).val();
+export const oublierPasse = code => remove(p(code, 'passe'));
 export const image = async (code, role) => (await delai(get(p(code, 'img/' + role)), 30000)).val();
 export const poserImage = (code, role, v) => set(p(code, 'img/' + role), v);
-export const retirer = (code, id) => update(p(code), { ['joueurs/' + id]: null, ['priv/' + id]: null, ['envois/' + id]: null });
+export const retirer = (code, id) => update(p(code), { ['joueurs/' + id]: null, ['priv/' + id]: null, ['envois/' + id]: null, ['photo/' + id]: null });
 export async function quitter(code) {
   await onDisconnect(p(code, 'joueurs/' + uid + '/en')).cancel();
+  await remove(p(code, 'photo/' + uid));
   await remove(p(code, 'envois/' + uid));
   await remove(p(code, 'joueurs/' + uid));
 }

@@ -1,6 +1,6 @@
 /* ═════════ État, sauvegarde, médias et rendu ═════════ */
 const KEY = 'loupgarou.soiree', KEY_PREF = 'loupgarou.reglages', KEY_OL = 'loupgarou.enligne', KEY_NOM = 'loupgarou.nom';
-function defaultSetup() { return { prevu: null, rythme: 'normal', wolves: 1, wolvesAuto: true, roles: { voyante: 1, sorciere: 1, chasseur: 1, cupidon: 1 }, mode: 'clair', capitaine: true, garde: false, events: { on: false, off: {}, noRepeat: true } }; }
+function defaultSetup() { return { prevu: null, rythme: 'normal', mini: 'gains', wolves: 1, wolvesAuto: true, roles: { voyante: 1, sorciere: 1, chasseur: 1, cupidon: 1 }, mode: 'clair', capitaine: true, garde: false, events: { on: false, off: {}, noRepeat: true } }; }
 function defaultSettings() { return { amb: true, mus: true, ambVol: 0.7, musVol: 0.45 }; }
 
 const S = {
@@ -76,7 +76,7 @@ function saveMedia() { Media.sauver(); if (typeof imagesChangees === 'function')
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
 function icon(name, cls) { return `<svg class="ico ${cls || ''}" viewBox="0 0 512 512" aria-hidden="true">${ICONS[name] || ICONS.moon}</svg>`; }
 // Invité : les images envoyées par le narrateur. Narrateur : les siennes.
-function imgUrl(roleId) { const a = OL.role === 'invite' ? OL.imgs[roleId] : S.media.images[roleId]; return a ? Media.urls[a] || null : null; }
+function imgUrl(roleId) { const a = OL.role === 'invite' || (OL.role === 'hote' && S.soiree && S.soiree.herite) ? OL.imgs[roleId] : S.media.images[roleId]; return a ? Media.urls[a] || null : null; }
 function roleArt(roleId, cls) {
   const u = imgUrl(roleId);
   if (u) return `<img src="${esc(u)}" alt="" class="rart ${cls || ''}" draggable="false">`;
@@ -134,7 +134,7 @@ function afterRender() {
     S.vues = S.vues || {}; S.vues[el.dataset.flipkey] = true;
     requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('up')));
   });
-  if (OL.pub && OL.pub.auto) majChat();
+  if (OL.pub && OL.pub.auto) majChat(); if (MJ.ouvert) majMini();
   updateTimers();
 }
 window.addEventListener('resize', () => render());

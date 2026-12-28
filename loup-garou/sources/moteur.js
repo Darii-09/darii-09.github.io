@@ -79,7 +79,7 @@ function newGame(setup, joueurs) {
 }
 function newSeat(n) { return { n, id: null, name: '', local: false, role: null, alive: true, out: false, lover: false, charmed: false, infected: false, capitaine: false,
   converted: false, wolfChoice: false, model: null, lives: 2, idiot: false, shown: false, grp: null, meute: null, vu: [], deathCause: null, deadNight: null }; }
-function newNightActions() { return { squat: null, protect: null, wolves: null, infect: false, gml: null, lgb: null,
+function newNightActions() { return { squat: null, protect: null, garde1: null, wolves: null, infect: false, gml: null, lgb: null,
   save: null, poison: null, assassin: null, renard: null, renardResult: null, corbeau: null, charms: [], voyante: null, voySent: false, com: null, gq: null }; }
 
 /* ───────── Places ───────── */
@@ -166,7 +166,7 @@ function resolveNight(g) {
     notes.push(`La Sorcière a sauvé ${nm(g, na.save)}.`);
   }
   // Salvateur, ou Comédien avec ce pouvoir : protège des loups et de l'Assassin
-  const proteges = [!g.powersLost ? na.protect : null, na.com && na.com.k === 'salvateur' ? na.com.n : null].filter(n => n != null);
+  const proteges = [!g.powersLost ? na.protect : null, na.com && na.com.k === 'salvateur' ? na.com.n : null, na.garde1].filter(n => n != null);
   for (const a of atk) if (!a.cancel && (WOLF_ATTACKS.has(a.src) || a.src === 'assassin') && proteges.includes(a.t)) {
     a.cancel = 'protect'; notes.push(`${nm(g, a.t)} était sous protection cette nuit.`);
   }
@@ -254,7 +254,12 @@ function voteSeat(g, n, day0) {
   return killSeat(g, n, 'vote', out);
 }
 // Le village apprend-il ce rôle ?
-function revelable(g, cause) { return g.mode === 'clair' || (g.mode === 'mixte' && cause === 'vote'); }
+// Ce que la Voyante voit. Dans une partie sans narrateur, les loups morts peuvent la tromper (null : elle ne voit rien)
+function vueVoyante(g, n) {
+  const r = seerSees(seat(g, n).role), b = g.auto && g.auto.bonus;
+  return b && b.id === 'brouillard' ? null : b && b.id === 'piste' && WOLF_ROLES.has(r) ? 'villageois' : r;
+}
+function revelable(g, cause, x) { return x && x.cache ? false : g.mode === 'clair' || (g.mode === 'mixte' && cause === 'vote'); }
 
 /* ───────── Votes sur les téléphones ───────── */
 // kind : 'elim' (élimination) ou 'cap' (Capitaine). stage : attente, ouvert, clos. b : { place du votant: place visée ou 0 (blanc) }
@@ -264,7 +269,7 @@ function peutVoter(g, s) {
 }
 function newBallot(g, key, kind, cands, tour, stage) {
   return { id: uid(), key, kind, tour, cands, stage: stage || 'ouvert', b: {}, res: null,
-    voters: g.seats.filter(s => kind === 'cap' ? aliveOk(s) : peutVoter(g, s)).map(s => s.n) };
+    t0: Date.now(), voters: g.seats.filter(s => kind === 'cap' ? aliveOk(s) : peutVoter(g, s)).map(s => s.n) };
 }
 function voterPour(g, v, n, t) { // renvoie vrai si le bulletin est accepté
   if (!v || v.stage !== 'ouvert' || !v.voters.includes(n)) return false;
@@ -272,15 +277,19 @@ function voterPour(g, v, n, t) { // renvoie vrai si le bulletin est accepté
   if (v.b[n] === t) return false;
   v.b[n] = t; return true;
 }
+// Voix des morts : ils votent à part et comptent ensemble pour une voix. On ne les attend jamais plus de 20 secondes.
+function voterMort(v, n, t) { if (!v || v.stage !== 'ouvert' || !v.mo || !v.mo.includes(n) || (t !== 0 && !v.cands.includes(t)) || v.bm[n] === t) return false; v.bm[n] = t; return true; }
+const mortsOntVote = v => !v.mo || v.mo.every(n => v.bm[n] !== undefined) || Date.now() - v.t0 > 20000;
 function corbeaux(g) { return [!g.powersLost ? g.na.corbeau : null, g.na.com && g.na.com.k === 'corbeau' ? g.na.com.n : null].filter(n => n != null && aliveOk(seat(g, n))); }
 // premier : le premier vote du jour (le Corbeau ne compte que là)
 function depouiller(g, v, premier) {
   const voix = {}, plus = [];
   for (const [n, t] of Object.entries(v.b)) if (t) { const p = v.kind === 'elim' && seat(g, +n).capitaine ? 2 : 1; voix[t] = (voix[t] || 0) + p; }
   if (v.kind === 'elim' && premier && v.tour === 1) for (const c of corbeaux(g)) if (v.cands.includes(c)) { voix[c] = (voix[c] || 0) + 2; plus.push(c); }
+  let mort = null; if (v.mo) { const c = {}; Object.values(v.bm).forEach(t => { if (t) c[t] = (c[t] || 0) + 1; }); const m = Math.max(0, ...Object.values(c)), L = Object.keys(c).filter(t => c[t] === m); if (m) { mort = +L[auHasard(L.length)]; voix[mort] = (voix[mort] || 0) + 1; } }
   const T = Object.entries(voix).map(([n, x]) => [+n, x]).sort((a, b) => b[1] - a[1] || a[0] - b[0]);
   const max = T.length ? T[0][1] : 0, tete = T.filter(x => x[1] === max).map(x => x[0]);
-  const res = { voix: T, corbeau: plus, elu: tete.length === 1 ? tete[0] : null, egalite: tete.length > 1 ? tete : null, bouc: false };
+  const res = { voix: T, corbeau: plus, mort, elu: tete.length === 1 ? tete[0] : null, egalite: tete.length > 1 ? tete : null, bouc: false };
   if (v.kind === 'elim' && res.egalite && !g.powersLost) {
     const b = g.seats.find(s => s.role === 'bouc' && aliveOk(s));
     if (b) { res.elu = b.n; res.bouc = true; }
@@ -415,7 +424,7 @@ function evSeen(g) {
   const ev = g.ev;
   if (!ev || !ev.on || !ev.somna || g.night < ev.somnaFrom) return undefined;
   const t = g.na.voyante != null ? seat(g, g.na.voyante) : null;
-  return t ? seerSees(t.role) : undefined;
+  return t ? vueVoyante(g, t.n) || undefined : undefined;
 }
 function callTitle(c) { return ({ loups: 'Loups-Garous', amoureux: 'Amoureux', charmes: 'Charmés', lgb: 'Loup-Garou Blanc' })[c.key] || roleName(c.role); }
 const CALL = Object.fromEntries(CALLS.map(c => [c.key, c]));

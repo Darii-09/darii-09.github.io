@@ -18,6 +18,10 @@ __CSS__
 <body>
 <div id="decor" aria-hidden="true"></div>
 <div id="app"></div>
+<div id="mini" role="dialog" aria-label="Mini-jeux" hidden>
+  <header class="mini-suivi"><span id="mini-etape" aria-live="polite"></span><button class="btn small" id="mini-retour" data-a="miniFermer">Voir la partie</button></header>
+  <div class="mini-corps" id="mini-corps"></div>
+</div>
 <div id="chat" class="chat" role="dialog" aria-labelledby="chat-titre" hidden>
   <header class="chat-h"><h2 id="chat-titre">Discussion</h2><span class="chat-clock" id="chat-clock" hidden></span>
     <button class="iconbtn chat-x" data-a="chatFermer" aria-label="Fermer la discussion"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button></header>

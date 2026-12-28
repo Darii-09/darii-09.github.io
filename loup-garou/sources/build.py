@@ -4,7 +4,7 @@ import subprocess, sys
 from pathlib import Path
 
 S = Path(__file__).resolve().parent
-JS = ["icones", "roles", "evenements-textes", "moteur", "noyau", "decor", "enligne", "ecrans", "partie", "evenements", "joueur", "discussion", "jouer", "meneur", "medias", "sons", "demarrage"]
+JS = ["icones", "roles", "evenements-textes", "moteur", "noyau", "decor", "enligne", "ecrans", "partie", "evenements", "joueur", "discussion", "jouer", "meneur", "gens", "morts", "minijeux", "medias", "sons", "demarrage"]
 lire = lambda f: (S / f).read_text(encoding="utf-8")
 css, js = lire("style-v4.css") + lire("style.css"), "\n".join(lire(f + ".js") for f in JS)
 assert "</script" not in js.lower() and "</style" not in css.lower()

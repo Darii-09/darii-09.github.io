@@ -38,7 +38,7 @@ function surChat(c, map) {
   CH.msgs[c] = L;
   if (CH.vus[c] === undefined || (CH.canal === c && chatVisible())) CH.vus[c] = L.length ? L[L.length - 1].id : '';
   if (CH.canal === c) listeChat();
-  apercuChat(); majChat();
+  apercuChat(); majChat(); if (MJ.ouvert) majMini();
 }
 const dock = () => S.screen === 'joueur' && !!(OL.pub && OL.pub.auto) && innerWidth >= 1080 && innerHeight >= 480; // grand écran : discussion toujours visible
 const chatVisible = () => CH.ouvert || dock();
