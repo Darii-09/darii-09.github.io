@@ -64,7 +64,7 @@ export function ecouter(code, hote, present, cb) {
 export const publier = (code, maj) => update(p(code), maj);
 export const rafraichir = code => set(p(code, 'cree'), serverTimestamp());
 export const envoyer = (code, texte) => set(p(code, 'envois/' + uid), texte);
-// Discussions : v le village, l les loups, m les morts, s les Sœurs, f les Frères
+// Discussions : v le village, l les loups, m les morts, s les Sœurs, f les Frères, a les amoureux
 export const message = (code, canal, m) => push(p(code, 'chat/' + canal), { u: uid, m, t: serverTimestamp() });
 export const systeme = (code, m) => push(p(code, 'chat/v'), { u: '*', m, t: serverTimestamp() });
 export const suivreChat = (code, canal, fn, fini) => onValue(query(p(code, 'chat/' + canal), limitToLast(200)), s => fn(s.val() || {}), fini);

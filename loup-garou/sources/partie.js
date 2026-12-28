@@ -587,6 +587,7 @@ A.promptOk = () => {
   g.prompts.shift();
   if (p.type === 'chasseur') {
     const out = killSeat(g, p.sel, 'chasseur');
+    if (revelable(g, seat(g, p.n).deathCause)) { g.tir = { id: uid(), key: g.stepKey, de: p.n, n: p.sel }; Audio2.cue('tir'); } else Audio2.cue('mort');
     g.chainNotes.push(`${nm(g, p.n)}, le Chasseur, a tiré sur ${nm(g, p.sel)} (${roleName(seat(g, p.sel).role)}).`, ...out.notes);
     apresMorts(g, out); checkWin();
   } else { g.seats.forEach(x => { x.capitaine = x.n === p.sel; }); g.chainNotes.push(`${nm(g, p.sel)} devient Capitaine.`); }

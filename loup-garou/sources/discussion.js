@@ -1,8 +1,8 @@
 /* ═════════ Les discussions (parties sans narrateur) ═════════
    v : le village (tout le monde lit, les vivants écrivent le jour), l : les loups (pendant leur tour),
-   m : les morts, s : les Sœurs, f : les Frères. Les droits sont vérifiés par la base, pas par le téléphone. */
+   m : les morts, s : les Sœurs, f : les Frères, a : les amoureux (la nuit). Les droits sont vérifiés par la base, pas par le téléphone. */
 const $d = id => document.getElementById(id);
-const CANAUX = { v: 'Village', l: 'Loups', m: 'Morts', s: 'Sœurs', f: 'Frères' };
+const CANAUX = { v: 'Village', l: 'Loups', m: 'Morts', s: 'Sœurs', f: 'Frères', a: 'Amoureux' };
 const neufCH = () => ({ canal: 'v', msgs: {}, vus: {}, stop: {}, noms: {}, ouvert: false, dernier: 0, brouillon: {} });
 let CH = neufCH();
 const monPriv = () => { const p = OL.pub; return OL.priv && p && OL.priv.g === p.gid ? OL.priv : null; };
@@ -55,7 +55,7 @@ function listeChat(bas) {
     if (m.u !== u && m.u !== OL.uid) li.append(noeud('span', 'qui', nomChat(m.u)));
     li.append(noeud('p', '', m.m)); u = m.u; f.append(li);
   });
-  if (!L.length) f.append(noeud('li', 'sep', CH.canal === 'l' ? 'Entre loups : mettez-vous d’accord' : CH.canal === 'm' ? 'Entre morts : les vivants ne lisent rien ici' : 'Aucun message pour l’instant'));
+  if (!L.length) f.append(noeud('li', 'sep', CH.canal === 'l' ? 'Entre loups : mettez-vous d’accord' : CH.canal === 'm' ? 'Entre morts : les vivants ne lisent rien ici' : CH.canal === 'a' ? 'Rien que vous deux' : 'Aucun message pour l’instant'));
   el.replaceChildren(f); if (bas) el.scrollTop = el.scrollHeight;
 }
 /* Les derniers messages, dans l'écran de jeu. Remplis après coup : l'écran ne se redessine pas à chaque message. */
@@ -70,17 +70,19 @@ function apercuChat() {
     a.replaceChildren(...(M.length ? M.map(m => { const p = noeud('span', 'l' + (m.u === '*' ? ' sys' : '')); if (m.u !== '*') p.append(noeud('b', '', m.u === OL.uid ? 'Toi' : nomChat(m.u)), ' '); p.append(m.m); return p; }) : [noeud('span', 'l rien', 'Aucun message pour l’instant.')]));
   });
 }
-const boutonChat = () => `<button class="iconbtn" data-a="chatOuvrir" aria-label="Discussion">${icon('shouting')}<i class="pastille" data-chat-n hidden></i></button>`;
+const boutonChat = () => `<button class="iconbtn" data-a="chatOuvrir" aria-label="Discussion">${icon('talk')}<i class="pastille" data-chat-n hidden></i></button>`;
 // Ce qui attend le joueur pendant qu'il lit la discussion
 function etapeChat() {
   const p = OL.pub, moi = moiPub(), pr = monPriv(), e = OL.envoi; if (!p || p.phase === 'salon') return null;
   if (p.phase === 'fin') return ['La partie est finie', 'Voir'];
   if (!moi) return null;
+  if (nouvelle(p, moi, pr)) return ['Il t’arrive quelque chose', 'Voir'];
   if (pr && pr.choix && !(e.choix && e.choix.id === pr.choix.id)) return ['À toi de choisir', 'Y aller'];
   if (p.type === 'dist' && !p.vus.includes(moi.n)) return ['Ta carte t’attend', 'Voir'];
   if (pr && pr.act && !pr.act.fait && CH.canal === 'v') return ['C’est ton tour', 'Y aller'];
   if (pr && pr.act && pr.act.k === 'loups') { const v = (pr.act.vise || {})[moi.n]; return v && v[1] ? null : ['Choisissez votre victime', 'Choisir']; }
   if (p.vote && p.vote.stage === 'ouvert' && p.vote.voters.includes(moi.n) && !p.vote.fait.includes(moi.n)) return ['Le vote est ouvert', 'Voter'];
+  if (p.attend) return [attenteTexte(p), 'Voir'];
   if (p.rev) return ['Quelqu’un est mort', 'Voir'];
   return null;
 }

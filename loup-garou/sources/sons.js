@@ -10,6 +10,7 @@ const SOUND_LIST = [
   { key: 'voyante', name: 'Voyante (son mystique)' },
   { key: 'ours', name: 'L’ours grogne' },
   { key: 'mort', name: 'Annonce d’un mort' },
+  { key: 'tir', name: 'Coup de fusil du Chasseur' },
   { key: 'vote', name: 'Vote (cloche)' },
   { key: 'chrono', name: 'Fin du chrono' },
   { key: 'victoire', name: 'Victoire' },
@@ -288,6 +289,12 @@ const SYNTH = {
     const o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(32, t + 0.9);
     o.connect(g); g.connect(A.sfx); g.connect(A.rev); A.env(g, t, 0.01, 0.5, 1.1); o.start(t); o.stop(t + 1.3);
     const n = A.noiseSrc(), lp = c.createBiquadFilter(), g2 = c.createGain(); lp.type = 'lowpass'; lp.frequency.value = 180; n.connect(lp); lp.connect(g2); g2.connect(A.sfx); A.env(g2, t, 0.005, 0.3, 0.4); n.start(t); n.stop(t + 0.5);
+  },
+  tir(A) { // coup de fusil : claquement, souffle, écho dans la vallée
+    const c = A.ctx, t = c.currentTime + 0.03;
+    const souffle = (d, f, pic, dur) => { const n = A.noiseSrc(), lp = c.createBiquadFilter(), g = c.createGain(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(f, t + d); lp.frequency.exponentialRampToValueAtTime(Math.max(120, f * .08), t + d + dur); n.connect(lp); lp.connect(g); g.connect(A.sfx); g.connect(A.rev); A.env(g, t + d, 0.002, pic, dur); n.start(t + d); n.stop(t + d + dur + .1); };
+    souffle(0, 7000, 0.75, 0.32); souffle(0.32, 1500, 0.2, 0.6); souffle(0.75, 900, 0.1, 0.9);
+    const o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.28); o.connect(g); g.connect(A.sfx); A.env(g, t, 0.002, 0.7, 0.35); o.start(t); o.stop(t + 0.5);
   },
   evenement(A) { // roulement + accord mystérieux (carte retournée)
     const c = A.ctx, t = c.currentTime + 0.05;

@@ -154,8 +154,8 @@ function viewSalon() {
         <span class="field-label">Quand quelqu’un meurt</span>
         <div class="modes">${MODES.map(m => `<button class="mode-choix ${S.setup.mode === m.id ? 'sel' : ''}" data-a="setMode" data-m="${m.id}" aria-pressed="${S.setup.mode === m.id}"><b>${m.nom}</b><span>${m.d}</span></button>`).join('')}</div>
       </section>
-      ${solo() ? `<section class="panel"><span class="field-label">Rythme</span><div class="modes trois">${RYTHMES.map(r => `<button class="mode-choix ${S.setup.rythme === r.id ? 'sel' : ''}" data-a="setRythme" data-r="${r.id}" aria-pressed="${S.setup.rythme === r.id}"><b>${r.nom}</b><span>${r.d}</span></button>`).join('')}</div>
-        <p class="muted" style="margin:10px 0 0">On passe plus vite dès que tout le monde est prêt. Les robots jouent au hasard, pour essayer ou compléter la table.</p></section>` : ''}
+      ${solo() ? `<section class="panel"><span class="field-label">Rythme</span><div class="modes quatre">${RYTHMES.map(r => `<button class="mode-choix ${S.setup.rythme === r.id ? 'sel' : ''}" data-a="setRythme" data-r="${r.id}" aria-pressed="${S.setup.rythme === r.id}"><b>${r.nom}</b><span>${r.d}</span></button>`).join('')}</div>
+        <p class="muted" style="margin:10px 0 0">Avec un chrono, on passe plus vite dès que tout le monde est prêt. Les robots jouent au hasard, pour essayer ou compléter la table.</p></section>` : ''}
       <section class="panel">
         <span class="field-label">Rôles · ${plural(st.players, 'joueur', 'joueurs')}, ${plural(st.wolves, 'loup', 'loups')}</span>
         <div class="chips roles-choisis">${roles.map(id => `<span class="chip mini">${roleArt(id)}${esc(roleName(id))}${c.comp[id] > 1 ? ` <span class="n">× ${c.comp[id]}</span>` : ''}</span>`).join('')}</div>
@@ -314,8 +314,8 @@ A.startGame = () => {
   Undo.stack = [];
   S.game = newGame(compo(), S.players);
   if (solo()) { // nouvelle partie : les discussions d'avant s'effacent
-    S.game.auto = { rythme: S.setup.rythme }; OL.envoi = {};
-    Net.publier(OL.code, { 'chat/v': null, 'chat/l': null, 'chat/m': null, 'chat/s': null, 'chat/f': null }).catch(() => {}); veillerAuto();
+    S.game.auto = { rythme: S.setup.rythme }; OL.envoi = {}; OL.lu = [];
+    Net.publier(OL.code, { 'chat/v': null, 'chat/l': null, 'chat/m': null, 'chat/s': null, 'chat/f': null, 'chat/a': null }).catch(() => {}); veillerAuto();
   }
   enterStep('dist'); keepAwake(); pousserImages(); go(ecranHote()); changed();
 };

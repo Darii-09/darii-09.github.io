@@ -5,7 +5,7 @@
    Sans narrateur, c'est l'appareil de l'hôte qui fait tourner la partie : il joue aussi, avec le même écran
    que les autres (voir meneur.js). */
 const CFG = window.INFILTRES_FIREBASE || null;
-const vide = role => ({ role: role || null, code: '', nom: '', uid: '', pub: null, priv: null, joueurs: {}, envois: {}, envoi: {}, imgs: {}, dejaPub: null, dejaPriv: {}, dejaCanaux: {}, connecte: true, perdu: false, sel: null, stop: null });
+const vide = role => ({ role: role || null, code: '', nom: '', uid: '', pub: null, priv: null, joueurs: {}, envois: {}, envoi: {}, lu: [], imgs: {}, dejaPub: null, dejaPriv: {}, dejaCanaux: {}, connecte: true, perdu: false, sel: null, stop: null });
 var OL = vide();
 const hote = () => OL.role === 'hote';
 const lireSur = t => { try { return JSON.parse(t); } catch (e) { return null; } };
@@ -73,10 +73,10 @@ async function reprendre(sess) {
     const moi = await Net.connecter(CFG), info = await Net.lire(sess.code);
     S.ui.occupe = null;
     if (sess.role === 'hote' && info.hote === moi && S.soiree && S.soiree.code === sess.code) {
-      entrer('hote', sess.code, solo() ? sess.nom : '', moi); if (solo()) OL.envoi = sess.envoi || {};
+      entrer('hote', sess.code, solo() ? sess.nom : '', moi); if (solo()) { OL.envoi = sess.envoi || {}; OL.lu = sess.lu || []; garderSession(); }
       go(ecranHote()); return autoWinSoon();
     }
-    if (sess.role === 'invite' && info.hote && info.joueurs[moi]) { entrer('invite', sess.code, sess.nom, moi); OL.envoi = sess.envoi || {}; return go('joueur'); }
+    if (sess.role === 'invite' && info.hote && info.joueurs[moi]) { entrer('invite', sess.code, sess.nom, moi); OL.envoi = sess.envoi || {}; OL.lu = sess.lu || []; garderSession(); return go('joueur'); }
     ecrire(KEY_OL, null); if (sess.role === 'hote') Store.oublier();
     go('home'); toast(`La partie ${sess.code} est terminée.`);
   } catch (e) { S.ui.occupe = null; S.screen = 'home'; render(); toast(msgErreur(e)); }
@@ -102,7 +102,7 @@ function entrer(role, code, nom, moi) {
   if (role === 'hote') { Net.rafraichir(code).catch(() => {}); pousserImages(); if (solo()) veillerAuto(); }
   keepAwake();
 }
-function garderSession() { ecrire(KEY_OL, { role: OL.role, code: OL.code, nom: OL.nom, envoi: OL.envoi }); }
+function garderSession() { ecrire(KEY_OL, { role: OL.role, code: OL.code, nom: OL.nom, envoi: OL.envoi, lu: OL.lu }); }
 function sortir(message) {
   if (OL.stop) OL.stop();
   const etaitHote = hote();
@@ -215,8 +215,16 @@ function makePub() {
     if (v.stage === 'clos' && v.res) Object.assign(pub.vote, { b: v.voters.filter(n => v.b[n] !== undefined).map(n => [n, v.b[n]]), voix: v.res.voix, corb: v.res.corbeau, elu: v.res.elu, ega: v.res.egalite, bouc: v.res.bouc && g.mode !== 'obscur' ? 1 : 0, cap: (g.seats.find(x => x.capitaine) || {}).n || (v.capN || 0) });
   }
   evPublic(g, s, pub);
+  const w = quiManque(g, s); if (w) pub.attend = w;
+  if (g.tir && g.tir.key === s.key) pub.tir = { id: g.tir.id, de: g.tir.de, n: g.tir.n };
   if (g.auto) pubAuto(g, s, pub);
   return pub;
+}
+// Le jour, qui fait attendre le village ? Son rôle n'est dit que si le village le connaît déjà.
+function quiManque(g, s) {
+  const p = g.prompts[0], x = p && seat(g, p.n); if (!p || p.recu || s.sec === 'nuit') return null;
+  if (p.type === 'capitaine') return { k: 'capitaine', n: x.n };
+  return x.shown ? { k: p.type, n: x.n } : revelable(g, x.deathCause) ? null : { k: 'secret' };
 }
 function textePublic(g, s) {
   const v = S.soiree.village;
@@ -326,7 +334,8 @@ function surPub(t) {
   const p = t ? lireSur(t) : null; if (!p) return;
   const av = OL.pub; OL.pub = p;
   if (!av || av.pas !== p.pas || (p.vote && (!av.vote || av.vote.id !== p.vote.id))) { OL.sel = null; OL.choix = {}; }
-  if (av && av.gid !== p.gid) { OL.envoi = {}; S.vues = {}; }
+  if (av && av.gid !== p.gid) { OL.envoi = {}; OL.lu = []; S.vues = {}; S.ui.coup = null; }
+  if (av && p.tir && !(av.tir && av.tir.id === p.tir.id)) coupDeFeu(p.tir);
   if (!hote()) { recevoirImages(p.imgs || {}); if (p.auto && av) sonsPub(av, p); Audio2.apply(); }
   majDiscussions();
   render();

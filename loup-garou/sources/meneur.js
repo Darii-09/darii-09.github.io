@@ -6,7 +6,11 @@ const RYTHMES = [
   { id: 'rapide', nom: 'Rapide', d: 'Débat de 2 minutes', acte: 25, loups: 45, debat: 120, vote: 40 },
   { id: 'normal', nom: 'Normal', d: 'Débat de 3 minutes', acte: 40, loups: 75, debat: 180, vote: 60 },
   { id: 'calme', nom: 'Tranquille', d: 'Débat de 5 minutes', acte: 60, loups: 120, debat: 300, vote: 90 },
+  { id: 'libre', nom: 'Temps libre', d: 'Aucun chrono, tu ouvres les votes et la nuit', acte: null, loups: null, debat: null, vote: null },
 ];
+const libre = g => g.auto.rythme === 'libre';
+// a.fin = null : pas de chrono, on attend les joueurs ou l'hôte
+const passe = (t, now) => t != null && now >= t;
 const solo = () => !!(S.soiree && S.soiree.auto);
 const rythme = g => RYTHMES.find(r => r.id === g.auto.rythme) || RYTHMES[1];
 const VAGUES = [['voleur'], ['comedien', 'cupidon', 'voyante', 'renard', 'soeurs', 'freres', 'enfant', 'chienloup', 'corbeau', 'squatteur', 'salvateur', 'assassin', 'gitane', 'flute'], ['loups'], ['ipdl', 'gml', 'lgb'], ['sorciere']];
@@ -78,6 +82,7 @@ const ACTES = {
   },
 };
 
+const finir = (a, s) => { a.fin = s == null ? null : Date.now() + s * 1000; };
 const cartesAttendues = g => !!(g.reveal && g.reveal.cards.some(c => !c.up && !c.hid));
 
 /* ───────── La nuit ───────── */
@@ -98,7 +103,7 @@ function lancerVague(v) {
       if (v === 2) L.forEach(x => { seat(g, x.n).meute = L.map(y => y.n); });
       if (L.some(x => x.k === 'cupidon')) g.cupidonCalled = g.night;
       L.forEach(x => { a.act[x.n] = { id: uid(), k: x.k, fait: 0, v: null }; });
-      a.fin = now + 1000 * (v === 2 ? r.loups : r.acte); return;
+      finir(a, v === 2 ? r.loups : r.acte); return;
     }
     // Rôle mort en secret : la nuit garde une longueur normale, pour ne rien trahir
     if (VAGUES[v].some(k => appelFantome(g, CALL[k], g.night))) { a.fin = now + 6000 + auHasard(9000); return; }
@@ -133,12 +138,11 @@ function suivantAuto() {
   if (st[i].type === 'dusk') { tournerRestantes(g); nextNight(g); enterStep(stepsNow()[0].key); } else enterStep(st[i + 1].key);
   changed();
 }
-const finir = (a, s) => { a.fin = Date.now() + s * 1000; };
 function entrerAuto(s) { // appelé à la fin de enterStep
   const g = S.game, a = g.auto, r = rythme(g), now = Date.now();
   Object.assign(a, { t0: now, fin: null, act: {}, prets: [], choix: null, verdict: 0, tourne: 0, rob: {}, rep: 0 });
   switch (s.type) {
-    case 'dist': finir(a, 90); break;
+    case 'dist': finir(a, libre(g) ? null : 90); break;
     case 'nuit': g.seats.forEach(x => { x.resNuit = null; }); a.vague = -1; finir(a, 4); parler(`Nuit ${g.night}`); break;
     case 'dawn': {
       confirmDawn(); const D = g.dawnInfo.died;
@@ -152,13 +156,13 @@ function entrerAuto(s) { // appelé à la fin de enterStep
     case 'event': {
       A.evDraw(); const c = evToday(g); if (!c) { finir(a, 0); break; }
       parler(`Événement : ${EVENT[c.id].title}.`);
-      if (c.id === 'potion') { c.data.finder = parmi(vifs(g)); c.data.giving = true; a.choix = { id: uid(), k: 'potion', n: c.data.finder, fin: now + 40000 }; } else finir(a, 10);
+      if (c.id === 'potion') { c.data.finder = parmi(vifs(g)); c.data.giving = true; a.choix = { id: uid(), k: 'potion', n: c.data.finder, fin: libre(g) ? null : now + 40000 }; } else finir(a, 10);
       break;
     }
     case 'capitaine': finir(a, r.vote); break;
-    case 'debat': finir(a, s.sec === 'jour0' ? r.debat / 2 : r.debat); break;
+    case 'debat': finir(a, r.debat && (s.sec === 'jour0' ? r.debat / 2 : r.debat)); break;
     case 'vote': if (g.ballots[s.key].stage === 'attente') { evToday(g).data.eclair = { key: s.key, t: now }; evToday(g).locked = true; } else finir(a, r.vote); break;
-    case 'dusk': finir(a, 4); break;
+    case 'dusk': finir(a, libre(g) ? null : 4); break; // en Temps libre, l'hôte fait tomber la nuit
     default: finir(a, 4);
   }
 }
@@ -166,7 +170,7 @@ function entrerAuto(s) { // appelé à la fin de enterStep
 /* ───────── Le battement : deux fois par seconde, l'hôte fait avancer la partie ───────── */
 let battement = null;
 function veillerAuto() { clearInterval(battement); battement = setInterval(() => { try { tickAuto(); } catch (e) { console.error(e); } }, 400); }
-const tousVote = (g, v) => v.voters.every(n => v.b[n] !== undefined || (Date.now() - g.auto.t0 > 15000 && !connecte(seat(g, n).id)));
+const tousVote = (g, v) => v.voters.every(n => v.b[n] !== undefined || (!libre(g) && Date.now() - g.auto.t0 > 15000 && !connecte(seat(g, n).id)));
 function tickAuto() {
   const g = S.game; if (!hote() || !g || !g.auto || g.ended || g.auto.pause || g.finAt) return;
   const a = g.auto, s = currentStep(), now = Date.now();
@@ -174,8 +178,8 @@ function tickAuto() {
   if (a.tourne && now >= a.tourne) { a.tourne = 0; if (cartesAttendues(g)) A.flipAll(); }
   const p = g.prompts[0];
   if (p) { // tir du Chasseur, successeur du Capitaine, choix du Bouc
-    if (!p.fin) { p.fin = now + 35000; return changed(); }
-    if (!p.recu && now < p.fin) return;
+    if (p.fin === undefined) { p.fin = libre(g) ? null : now + 35000; return changed(); }
+    if (!p.recu && !passe(p.fin, now)) return;
     if (p.type === 'capitaine' && p.sel == null) p.sel = parmi(vifs(g));
     const qui = nm(g, p.n), cible = p.sel != null ? nm(g, p.sel) : '';
     if (p.type === 'bouc' || p.sel != null) A.promptOk(); else A.skipPrompt();
@@ -184,18 +188,18 @@ function tickAuto() {
     a.tourne = now + 1500; a.fin = Math.max(a.fin || 0, now + 6500); return changed();
   }
   const c = a.choix;
-  if (c) { if (c.r === undefined && now < c.fin) return; a.choix = null; return choixRendu(g, s, c); }
+  if (c) { if (c.r === undefined && !passe(c.fin, now)) return; a.choix = null; return choixRendu(g, s, c); }
   switch (s.type) {
-    case 'dist': if (!pasVus(g).length || now >= a.fin) suivantAuto(); return;
+    case 'dist': if (!pasVus(g).length || passe(a.fin, now)) suivantAuto(); return;
     case 'nuit': {
       if (a.vague < 0) { if (now >= a.fin) { lancerVague(0); changed(); } return; }
-      const L = Object.values(a.act); let fini = now >= a.fin;
+      const L = Object.values(a.act); let fini = passe(a.fin, now);
       if (a.vague === 2 && L.length) { const accord = L.every(x => x.v && x.v[1] && x.v[0] === L[0].v[0]); if (!accord) a.accord = 0; else if (!a.accord) a.accord = now; else fini = fini || now - a.accord > 1500; }
       else if (L.length && L.every(x => x.fait) && now >= a.calme) fini = true;
       if (fini) { finVague(); changed(); }
       return;
     }
-    case 'debat': if (a.prets.length >= Math.ceil(living(g).length * 2 / 3) && a.fin > now + 3000) { a.fin = now + 3000; changed(); } if (now >= a.fin) suivantAuto(); return;
+    case 'debat': if (!libre(g) && a.prets.length >= Math.ceil(living(g).length * 2 / 3) && a.fin > now + 3000) { a.fin = now + 3000; changed(); } if (passe(a.fin, now)) suivantAuto(); return;
     case 'esprit': if (a.rep && now >= a.rep) { a.rep = 0; A.espritRep(); } if (now >= a.fin) suivantAuto(); return;
     case 'capitaine': case 'vote': return tickVote(g, s, now);
     default: if (a.fin && now >= a.fin) suivantAuto();
@@ -204,19 +208,19 @@ function tickAuto() {
 function tickVote(g, s, now) {
   const a = g.auto, v = g.ballots[s.key], ec = s.type === 'vote' && evToday(g) && evToday(g).data.eclair, eclair = ec && ec.key === s.key;
   if (v.stage === 'attente') { if (now >= ec.t + ECLAIR_MS) { v.stage = 'ouvert'; a.t0 = now; a.fin = ec.t + ECLAIR_FIN; Audio2.cue('pointez'); changed(); } return; }
-  if (v.stage === 'ouvert') { if (now >= a.fin || (!eclair && tousVote(g, v))) { fermerVote(v); changed(); } return; }
+  if (v.stage === 'ouvert') { if (passe(a.fin, now) || (!eclair && tousVote(g, v))) { fermerVote(v); changed(); } return; }
   if (!a.verdict) { a.verdict = now + 7000; a.fin = null; return changed(); } // le temps de lire qui a voté pour qui
   if (g.votes[s.key]) { if (now >= a.fin) suivantAuto(); return; }
   if (now < a.verdict) return;
   const r = v.res;
-  if (r.egalite && !r.bouc && v.tour === 1) { if (ec) delete evToday(g).data.eclair; ouvrirVote(s, 2, r.egalite, 'ouvert'); Object.assign(a, { t0: now, verdict: 0, rob: {} }); finir(a, rythme(g).vote * .6); parler(`Égalité entre ${noms(g, r.egalite)} : on revote.`); return changed(); }
+  if (r.egalite && !r.bouc && v.tour === 1) { if (ec) delete evToday(g).data.eclair; ouvrirVote(s, 2, r.egalite, 'ouvert'); Object.assign(a, { t0: now, verdict: 0, rob: {} }); finir(a, rythme(g).vote && rythme(g).vote * .6); parler(`Égalité entre ${noms(g, r.egalite)} : on revote.`); return changed(); }
   if (s.type === 'capitaine') {
     let n = r.elu; if (n == null) { n = parmi(r.egalite || vifs(g)); r.elu = n; g.seats.forEach(x => { x.capitaine = x.n === n; }); }
     g.votes[s.key] = { n }; finir(a, 5); parler(`Le village choisit son Capitaine : ${nm(g, n)}.`); return changed();
   }
   const n = g.voteSel[s.key], ev = evToday(g);
   if (n == null) { g.votes[s.key] = { none: true }; finir(a, 4); parler('Le village n’élimine personne.'); return changed(); }
-  if (ev && ev.id === 'pacte' && !s.day0 && a.pacte !== v.id) { a.pacte = v.id; a.choix = { id: uid(), k: 'pacte', n, fin: now + 25000 }; return changed(); }
+  if (ev && ev.id === 'pacte' && !s.day0 && a.pacte !== v.id) { a.pacte = v.id; a.choix = { id: uid(), k: 'pacte', n, fin: libre(g) ? null : now + 25000 }; return changed(); }
   rendreVerdict(g, s, n);
 }
 function rendreVerdict(g, s, n) {
@@ -258,30 +262,32 @@ function recevoirAuto(g, x, m) {
 }
 // Ce que le téléphone d'un joueur doit savoir pour jouer
 function privAuto(g, x, p) {
-  const a = g.auto, act = a.act[x.n], h = Net.decalage(), can = {};
+  const a = g.auto, act = a.act[x.n], h = Net.decalage(), can = {}, heure = t => (t == null ? null : t + h);
   if (act) {
-    p.act = Object.assign({ id: act.id, k: act.k, fin: a.fin + h, fait: act.fait }, act.fait ? {} : act.k === 'loups' ? { c: vifs(g, y => !isWolf(y)), vise: Object.fromEntries(Object.entries(a.act).filter(e => e[1].v).map(e => [e[0], e[1].v])) } : ACTES[act.k].prep(g, x));
+    p.act = Object.assign({ id: act.id, k: act.k, fin: heure(a.fin), fait: act.fait }, act.fait ? {} : act.k === 'loups' ? { c: vifs(g, y => !isWolf(y)), vise: Object.fromEntries(Object.entries(a.act).filter(e => e[1].v).map(e => [e[0], e[1].v])) } : ACTES[act.k].prep(g, x));
   }
   if (x.resNuit && currentStep().type === 'nuit') p.res = x.resNuit;
   const pr = g.prompts[0], c = a.choix;
-  if (pr && pr.n === x.n && !pr.recu) p.choix = { id: pr.id, k: pr.type, fin: (pr.fin || Date.now() + 35000) + h };
+  if (pr && pr.n === x.n && !pr.recu) p.choix = { id: pr.id, k: pr.type, fin: heure(pr.fin) };
   else delete p.choix;
-  if (c && c.n === x.n && c.r === undefined) p.choix = { id: c.id, k: c.k, fin: c.fin + h };
+  if (c && c.n === x.n && c.r === undefined) p.choix = { id: c.id, k: c.k, fin: heure(c.fin) };
   if (!aliveOk(x)) can.m = 1; else if (a.vague === 2 && a.act[x.n] && act.k === 'loups') can.l = 1; else if (act && !act.fait && (act.k === 'soeurs' || act.k === 'freres')) can[act.k[0]] = 1;
+  if (aliveOk(x) && x.lover && currentStep().type === 'nuit' && living(g).some(y => y.lover && y.n !== x.n)) can.a = 1; // les amoureux se parlent la nuit
   if (Object.keys(can).length) p.can = can;
   return p;
 }
 // Ce que tout le village voit en plus : les chronos et ce qu'on attend. Jamais quel rôle joue la nuit.
 function pubAuto(g, s, pub) {
-  const a = g.auto, h = Net.decalage(), v = g.ballots[s.key], r = g.votes[s.key], reste = t => (a.pause ? { reste: Math.max(0, t - a.pause) } : { fin: t + h });
+  const a = g.auto, h = Net.decalage(), v = g.ballots[s.key], r = g.votes[s.key]; if (libre(g)) pub.libre = 1;
+  const reste = t => (a.pause ? { reste: Math.max(0, t - a.pause) } : { fin: t + h });
   if (a.pause) pub.pause = 1;
-  if (s.type === 'debat') { pub.chrono = reste(a.fin); pub.prets = a.prets.slice(); pub.quota = Math.ceil(living(g).length * 2 / 3); }
+  if (s.type === 'debat') { delete pub.chrono; if (a.fin) pub.chrono = reste(a.fin); pub.prets = a.prets.slice(); pub.quota = Math.ceil(living(g).length * 2 / 3); }
   if (!a.pause && a.fin && (s.type === 'dist' || (v && v.stage === 'ouvert' && !pub.eclair))) pub.fin = a.fin + h;
-  if (a.choix) pub.attend = { k: a.choix.k, n: a.choix.n };
+  if (a.choix && a.choix.r === undefined) pub.attend = { k: a.choix.k, n: a.choix.n };
   if (pub.ev && evToday(g).data.perdue) pub.ev.perdue = 1;
   if (r) pub.verdict = r.pacte ? `${nm(g, r.pacte)} pactise avec le Diable et survit.` : r.none && !r.gracie ? 'Personne n’est éliminé.' : '';
 }
-// Qui peut lire (0) ou écrire (1) dans chaque discussion : v village, l loups, m morts, s sœurs, f frères
+// Qui peut lire (0) ou écrire (1) dans chaque discussion : v village, l loups, m morts, s sœurs, f frères, a amoureux
 function canauxVoulus() {
   const g = S.game, L = {}, en = !!(g && !g.ended);
   for (const id of Object.keys(OL.joueurs)) {
@@ -333,6 +339,32 @@ A.autoPause = () => {
   }
   changed();
 };
-A.autoPasser = () => { const g = S.game, a = g.auto, now = Date.now(); S.ui.dialog = null; if (a.pause) A.autoPause(); if (g.prompts[0]) g.prompts[0].fin = now; else if (a.choix) a.choix.fin = now; else if (a.fin) { a.fin = now; a.calme = 0; } if (a.verdict) a.verdict = now; changed(); };
+// L'hôte fait avancer : on n'attend plus personne. d.sur : l'étape affichée quand il a appuyé.
+A.autoPasser = d => {
+  const g = S.game, a = g && g.auto, now = Date.now(); if (!a || g.ended) return;
+  if (d && d.sur && d.sur !== etapeHote().id) return toast('L’étape vient de changer.');
+  S.ui.dialog = null; if (a.pause) A.autoPause();
+  const s = currentStep(), v = g.ballots[s.key], ec = evToday(g) && evToday(g).data.eclair;
+  if (g.prompts[0]) g.prompts[0].fin = now; else if (a.choix) a.choix.fin = now;
+  else if (v && v.stage === 'attente' && ec) ec.t = now - ECLAIR_MS;
+  else if (v && v.stage === 'clos' && !g.votes[s.key]) a.verdict = now;
+  else { a.fin = now; a.calme = 0; }
+  changed();
+};
+A.autoPlus = () => { const g = S.game, a = g.auto, o = g.prompts[0] || a.choix || a; if (o.fin) { o.fin += 60000; toast('Une minute de plus.'); changed(); } };
+// Ce que l'hôte peut faire maintenant. La nuit, rien n'indique quel rôle on attend : il joue aussi.
+function etapeHote() {
+  const g = S.game, a = g.auto, s = currentStep(), v = g.ballots[s.key], p = g.prompts[0], c = a.choix, nb = x => x.length;
+  const E = (id, bouton, etat) => ({ id: s.key + ':' + id, bouton, etat });
+  if (p || c) return E('choix' + (p || c).id, 'Ne plus attendre', attenteTexte(OL.pub) || 'Quelqu’un doit faire un choix.');
+  switch (s.type) {
+    case 'dist': return E('', 'Commencer la nuit', `${g.seats.length - nb(pasVus(g))} sur ${g.seats.length} ont vu leur carte.`);
+    case 'nuit': return E(a.vague, 'Avancer la nuit', 'La nuit avance toute seule. Appuie seulement si elle semble bloquée.');
+    case 'debat': return E('', 'Ouvrir le vote', a.prets.length ? `${plural(nb(a.prets), 'joueur est prêt', 'joueurs sont prêts')} à voter.` : 'Personne n’est encore prêt à voter.');
+    case 'capitaine': case 'vote': return v && v.stage === 'ouvert' ? E('ouvert' + v.tour, 'Fermer le vote', `${nb(Object.keys(v.b))} sur ${nb(v.voters)} ont voté.`) : v && v.stage === 'attente' ? E('attente', 'Voter tout de suite', 'Le vote éclair se prépare.') : E('clos', 'Continuer', 'Le résultat est affiché.');
+    case 'dusk': return E('', 'Faire tomber la nuit', 'Le jour est fini.');
+    default: return E('', 'Continuer', s.title);
+  }
+}
 A.autoRetirer = () => openDialog({ title: 'Qui s’en va ?', text: 'Il quitte le village sans effet : ni tir, ni chagrin d’amour.', html: `<div class="chips">${living(S.game).filter(x => x.id !== OL.uid).map(x => `<button class="chip" data-a="autoRetirerOk" data-n="${x.n}">${esc(x.name)}</button>`).join('')}</div>`, buttons: [{ label: 'Annuler', a: 'closeDialog' }] });
 A.autoRetirerOk = d => { const g = S.game; S.ui.dialog = null; S.ui.pick = { mode: 'quit' }; delete g.auto.act[+d.n]; g.auto.prets = g.auto.prets.filter(n => n !== +d.n); parler(`${nm(g, +d.n)} quitte le village.`); specialPick(+d.n); changed(); };
