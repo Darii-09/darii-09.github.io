@@ -2,7 +2,7 @@
 // Dans Tavlo (voir tavlo.js), la partie et les réglages sont rangés à part : ils ne se mélangent pas à ceux de La Table
 const DANS_TAVLO = window.parent !== window && /[?&]tavlo\b/.test(location.search), RANGE = DANS_TAVLO ? 'loupgarou.tavlo.' : 'loupgarou.';
 const KEY = RANGE + 'soiree', KEY_PREF = RANGE + 'reglages', KEY_OL = RANGE + 'enligne', KEY_NOM = RANGE + 'nom';
-function defaultSetup() { return { prevu: null, rythme: 'normal', mini: 'gains', wolves: 1, wolvesAuto: true, roles: { voyante: 1, sorciere: 1, chasseur: 1, cupidon: 1 }, mode: 'clair', capitaine: true, garde: false, events: { on: false, off: {}, noRepeat: true } }; }
+function defaultSetup() { return { prevu: null, rythme: 'normal', mini: 'gains', votes: 'visible', finir: 'rapide', mot: true, cachee: false, wolves: 1, wolvesAuto: true, roles: { voyante: 1, sorciere: 1, chasseur: 1, cupidon: 1 }, mode: 'clair', capitaine: true, garde: false, events: { on: false, off: {}, noRepeat: true } }; }
 function defaultSettings() { return { amb: true, mus: true, ambVol: 0.7, musVol: 0.45 }; }
 
 const S = {

@@ -160,13 +160,14 @@ async function surHote(v) {
 }
 
 /* ───────── Regarder les rôles et en proposer ───────── */
-const MAX_PROPOS = 5, mesPropos = () => OL.envoi.props || [];
+// Dans Tavlo, les idées sont rangées au salon : on les retrouve d'un écran à l'autre
+const MAX_PROPOS = 5, mesPropos = () => (Tavlo.actif ? Tavlo.mesIdees() : OL.envoi.props || []), choisiDeja = (P, id) => (P.cachee ? false : Tavlo.actif ? Tavlo.choisi(id) : P.comp[id]);
 A.tousRoles = () => openDialog({ title: 'Les rôles', cls: 'tous-roles', vue: () => { const P = OL.pub, moi = mesPropos(), n = P.props || {};
-  return `<p>Touche « Proposer » : l’hôte voit tes idées en préparant la partie (${MAX_PROPOS} au plus).</p>${GROUPS.map(gr => `<h4>${esc(gr.name)}</h4>${ROLES.filter(r => r.group === gr.id && !r.multi).map(r => { const dedans = P.comp[r.id], oui = moi.includes(r.id);
+  return `<p>Touche « Proposer » : l’hôte voit tes idées en préparant la partie (${MAX_PROPOS} au plus).</p>${GROUPS.map(gr => `<h4>${esc(gr.name)}</h4>${ROLES.filter(r => r.group === gr.id && !r.multi).map(r => { const dedans = choisiDeja(P, r.id), oui = moi.includes(r.id);
     return `<div class="role-ligne">${roleArt(r.id)}<div><b>${esc(r.name)}</b><p>${esc(r.desc)}</p>${n[r.id] ? `<small>${plural(n[r.id], 'proposition', 'propositions')}</small>` : ''}</div>${dedans ? '<span class="deja">Choisi</span>' : `<button class="btn small ${oui ? 'on' : ''}" data-a="proposer" data-r="${r.id}" aria-pressed="${oui}">${oui ? 'Proposé' : 'Proposer'}</button>`}</div>`; }).join('')}`).join('')}`; }, buttons: [{ label: 'Fermer', a: 'closeDialog', cls: 'primary' }] });
-A.proposer = d => { const L = mesPropos(); if (!L.includes(d.r) && L.length >= MAX_PROPOS) return toast(`${MAX_PROPOS} rôles au plus. Retire d’abord une idée.`); envoyer({ props: L.includes(d.r) ? L.filter(x => x !== d.r) : [...L, d.r] }); };
+A.proposer = d => { const L = mesPropos(); if (!L.includes(d.r) && L.length >= MAX_PROPOS) return toast(`${MAX_PROPOS} rôles au plus. Retire d’abord une idée.`); if (Tavlo.actif) return Tavlo.dire({ type: 'tavlo-idee', v: d.r }); envoyer({ props: L.includes(d.r) ? L.filter(x => x !== d.r) : [...L, d.r] }); };
 function propositions() { // { rôle: [prénoms] }, chez l'hôte
-  const out = {}; if (S.game) return out;
+  const out = {}; if (enJeu()) return out; if (Tavlo.actif) return Tavlo.idees();
   for (const p of S.players) { const m = p.id === OL.uid ? OL.envoi : lireSur(OL.envois[p.id] || 'null'); if (m && Array.isArray(m.props)) m.props.slice(0, MAX_PROPOS).forEach(r => { if (ROLE[r] && !ROLE[r].multi) (out[r] = out[r] || []).push(p.name); }); }
   return out;
 }
@@ -188,5 +189,5 @@ function recevoirGens(id, m) {
 }
 function pubGens(pub) { // visible de tous
   const R = Object.values(OL.reclame); if (R.length) pub.reclame = R.map(c => ({ id: c.id, old: c.old, k: c.k, st: c.st }));
-  if (S.game) return; const E = Object.values(OL.ech), P = propositions(); if (E.length) pub.ech = E; if (Object.keys(P).length) pub.props = Object.fromEntries(Object.entries(P).map(([r, L]) => [r, L.length]));
+  if (enJeu()) return; const E = Object.values(OL.ech), P = propositions(); if (E.length) pub.ech = E; if (Object.keys(P).length) pub.props = Object.fromEntries(Object.entries(P).map(([r, L]) => [r, L.length]));
 }

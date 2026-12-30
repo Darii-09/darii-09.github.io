@@ -124,10 +124,11 @@ A.evCoinVote = d => {
   const g = S.game, c = evToday(g), n = g.voteSel[d.k]; if (!c || n == null) return;
   c.data.coins = c.data.coins || {}; if (c.data.coins[d.k]) return;
   const res = auHasard(2); c.data.coins[d.k] = { res, t: Date.now() }; c.locked = true; Audio2.cue('piece');
-  if (res === 0) { g.votes[d.k] = { none: true, gracie: n }; changed(); } else confirmVote(stepsNow().find(x => x.key === d.k));
+  if (res === 0) { noter(g, `Le village élimine ${nm(g, n)}, mais la pièce le gracie.`); g.votes[d.k] = { none: true, gracie: n }; changed(); } else confirmVote(stepsNow().find(x => x.key === d.k));
 };
 A.evPacte = d => {
   const g = S.game, c = evToday(g), n = g.voteSel[d.k]; if (!c || n == null) return;
+  noter(g, `Le village élimine ${avecRole(g, n)}, qui pactise avec le Diable et survit.`);
   const p = { n, day: g.night }; g.votes[d.k] = { none: true, pacte: n }; g.ev.pacts.push(p);
   c.data.pacts = Object.assign({}, c.data.pacts, { [d.k]: p }); c.locked = true;
   if (!g.auto) annoncer(`${nm(g, n)} a pactisé avec le Diable : il survit.`); changed();

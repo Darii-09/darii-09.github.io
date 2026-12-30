@@ -1,10 +1,10 @@
 /* ═════════ Dans Tavlo ═════════
    Tavlo (le site d'un ami) ouvre ce jeu dans un cadre, à l'adresse « ?tavlo ». C'est lui qui connaît les joueurs, le
    chef et les réglages : ici, plus de prénom à taper, de code à recopier ni de salon à remplir.
-   Tavlo → jeu  { type: 'tavlo', nom, photo, chef, chefNom, hote, hoteNom, lancer, code, mode, options, joueurs }
+   Tavlo → jeu  { type: 'tavlo', nom, photo, chef, chefNom, hote, hoteNom, lancer, code, mode, options, joueurs, idees }, puis 'tavlo-fin' quand le chef arrête tout
                 hote : cet appareil fait tourner la partie. lancer : numéro du dernier « Commencer » touché au salon.
    jeu → Tavlo  'tavlo-pret', 'tavlo-code' (la partie est ouverte), 'tavlo-reglages' (changés en jeu),
-                'tavlo-partie' (une partie commence), 'tavlo-salon' (revenir au salon)
+                'tavlo-partie' (une partie commence), 'tavlo-salon' (revenir au salon), 'tavlo-idee' (un rôle proposé)
    Hors de Tavlo, rien de tout ça ne sert. */
 const ORIGINES_TAVLO = /^(https:\/\/([a-z0-9-]+\.)*jouonsca\.workers\.dev|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
 const ATTENTE_MAX = 15000; // au-delà, on part sans ceux qui n'arrivent pas
@@ -14,7 +14,9 @@ const Tavlo = {
 
   demarrer() {
     addEventListener('message', e => {
-      if (e.source !== window.parent || !ORIGINES_TAVLO.test(e.origin) || !e.data || e.data.type !== 'tavlo') return;
+      if (e.source !== window.parent || !ORIGINES_TAVLO.test(e.origin) || !e.data) return;
+      if (e.data.type === 'tavlo-fin') { if (hote()) this.fermer(); return; } // arrêtée au salon : on efface la partie du serveur
+      if (e.data.type !== 'tavlo') return;
       this.origine = e.origin; this.ici = e.data;
       if (typeof e.data.photo === 'string' && PHOTO_OK.test(e.data.photo) && e.data.photo !== this.photo) { this.photo = e.data.photo; envoyerPhoto(); }
       this.regler(); this.suivre(); render();
@@ -107,6 +109,7 @@ const Tavlo = {
     this.recu = t; const s = S.setup, connu = (v, L, d) => (L.some(x => x.id === v) ? v : d), off = {};
     s.prevu = null; s.wolvesAuto = o.loups === 'auto'; if (!s.wolvesAuto) s.wolves = +o.loups || 1;
     s.mode = connu(o.revele, MODES, 'clair'); s.mini = connu(o.mini, MINI_MODES, 'gains'); s.rythme = connu(o.rythme, RYTHMES, 'normal');
+    s.votes = connu(o.votes, VOTES, 'visible'); s.finir = connu(o.finir, FINS, 'rapide'); s.mot = o.mot !== false; s.cachee = !!o.cachee;
     s.capitaine = !!o.capitaine; s.garde = !!o.garde;
     EVENTS.forEach(e => { if (Array.isArray(o.evs) && !o.evs.includes(e.id)) off[e.id] = true; });
     s.events = { on: !!o.evenements, off, noRepeat: o.evUnique !== false };
@@ -115,7 +118,7 @@ const Tavlo = {
     this.enDirect(); Store.save(); if (hote()) publierBientot(); render();
   },
   options() {
-    const s = S.setup, o = { loups: s.wolvesAuto ? 'auto' : String(s.wolves), revele: s.mode, rythme: s.rythme, mini: s.mini, robots: this.robots, capitaine: !!s.capitaine, garde: !!s.garde,
+    const s = S.setup, o = { loups: s.wolvesAuto ? 'auto' : String(s.wolves), revele: s.mode, rythme: s.rythme, mini: s.mini, votes: s.votes, finir: s.finir, mot: !!s.mot, cachee: !!s.cachee, robots: this.robots, capitaine: !!s.capitaine, garde: !!s.garde,
       evenements: !!s.events.on, evs: EVENTS.filter(e => !s.events.off[e.id]).map(e => e.id), evUnique: s.events.noRepeat !== false };
     ROLES.forEach(r => { if (!r.multi) o['r_' + r.id] = !!s.roles[r.id]; });
     return o;
@@ -123,6 +126,11 @@ const Tavlo = {
   // Appelé après chaque réglage changé dans le jeu : le salon de Tavlo suit
   partager() { if (!this.actif || !hote()) return; S.setup.prevu = null; this.local = Date.now(); this.enDirect(); clearTimeout(this.envoi); this.envoi = setTimeout(() => this.dire({ type: 'tavlo-reglages', options: this.options() }), 250); },
   enDirect() { if (hote() && enJeu() && S.game.auto) { if (S.game.auto.rythme === S.setup.rythme) delete S.game.auto.voulu; else S.game.auto.voulu = S.setup.rythme; } }, // appliqué à l'étape suivante
+
+  /* ───────── Les rôles proposés par les joueurs ───────── */
+  idees() { const o = {}, I = (this.ici && this.ici.idees) || {}; Object.keys(I).forEach(r => { if (ROLE[r] && !ROLE[r].multi && Array.isArray(I[r]) && I[r].length) o[r] = I[r].map(String); }); return o; },
+  mesIdees() { const I = this.idees(), moi = this.ici && this.ici.nom; return Object.keys(I).filter(r => I[r].includes(moi)); },
+  choisi(id) { return !!(this.ici && this.ici.options && this.ici.options['r_' + id]); },
 
   /* ───────── Écrans ───────── */
   chef() { return (this.ici && this.ici.hoteNom) || 'l’hôte'; },
@@ -138,12 +146,13 @@ const Tavlo = {
   },
   basHote() { return `<button class="btn primary big" data-a="rejouer">${icon('cycle')}Rejouer</button><button class="btn" data-a="reglages">${icon('cog')}Réglages</button>`; },
   vueInvite(p) { return { corps: `${p.arret ? tete('Partie arrêtée', `En attente que ${this.chef()} relance la partie.`) : tete('Le village se réunit', 'La partie commence dans un instant.')}${rondPub()}${p.auto ? hDiscussion('v') : ''}` }; },
-  // Ajouté en haut des rôles : tout ce qui se réglait dans le salon
+  note() { return enJeu() ? `<div class="alert tip">${icon('info')}<span>La partie continue. ${solo() ? 'Le rythme change dès la prochaine étape. Le reste servira à la partie suivante.' : 'Ces réglages serviront à la partie suivante.'}</span></div>` : ''; },
+  // Sous les rôles : tout ce qui se réglait dans le salon
   extras() {
     const choix = (L, k, a, x, cls) => `<div class="modes ${cls || ''}">${L.map(m => `<button class="mode-choix ${S.setup[k] === m.id ? 'sel' : ''}" data-a="${a}" data-${x}="${m.id}" aria-pressed="${S.setup[k] === m.id}"><b>${m.nom}</b><span>${m.d}</span></button>`).join('')}</div>`;
     const pris = S.ui.placePrise, places = S.players.filter(p => !p.robot).map((p, i) => ({ n: i + 1, name: p.name, cls: pris === p.id ? 'prise' : '', dedans: visage(p.id, i + 1), act: `data-a="prendrePlace" data-id="${esc(p.id)}"` }));
-    return `${enJeu() ? `<div class="alert tip">${icon('info')}<span>La partie continue. ${solo() ? 'Le rythme change dès la prochaine étape. Le reste' : 'Ces réglages'} servira à la partie suivante.</span></div>`.replace('Ces réglages servira', 'Ces réglages serviront') : ''}
-      <div class="panel"><span class="field-label">Quand quelqu’un meurt</span>${choix(MODES, 'mode', 'setMode', 'm')}</div>
+    return `<div class="panel"><span class="field-label">Quand quelqu’un meurt</span>${choix(MODES, 'mode', 'setMode', 'm')}</div>
+      <div class="panel"><span class="field-label">Le vote et la fin</span>${panneauxPartie()}</div>
       ${solo() ? `<div class="panel"><span class="field-label">Rythme</span>${choix(RYTHMES, 'rythme', 'setRythme', 'r', 'quatre')}</div><div class="panel"><span class="field-label">Mini-jeux des morts</span>${choix(MINI_MODES, 'mini', 'setMini', 'm', 'lignes')}</div>
       <div class="panel"><span class="field-label">Compléter avec des robots</span><div class="chips">${ROBOTS_TAVLO.map(n => `<button class="chip ${this.robots === n ? 'sel' : ''}" data-a="tavloRobots" data-n="${n}" aria-pressed="${this.robots === n}">${n ? 'Jusqu’à ' + n : 'Aucun'}</button>`).join('')}</div></div>` : ''}
       ${!enJeu() && places.length > 2 ? `<div class="panel"><span class="field-label">Places autour du feu</span>${rondHtml(places, { sansMj: solo() })}<p class="muted centre">${pris ? 'Touche maintenant l’autre place.' : 'Touche deux joueurs pour échanger leurs places.'}</p></div>` : ''}`;

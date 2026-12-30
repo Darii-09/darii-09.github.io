@@ -141,7 +141,7 @@ function surJoueurs(brut) {
     if (connus().some(p => p.id === id)) return;
     const x = S.game, ancien = connus().find(p => !p.local && norm(p.name) === norm(map[id].nom) && !(x && (x.seats.find(y => y.id === p.id) || {}).out));
     if (ancien) return demandePlace(id, ancien);
-    if (S.game) { S.attente.push({ id, name: nomLibre(map[id].nom, S.attente.map(x => x.name)) }); toast(`${map[id].nom} attend la prochaine partie.`); }
+    if (S.game) { S.attente.push({ id, name: nomLibre(map[id].nom, S.attente.map(x => x.name)) }); if (!(enJeu() && S.game.auto && currentStep().sec === 'nuit')) toast(`${map[id].nom} attend la prochaine partie.`); } // la nuit, l'hôte joue : on ne le dérange pas
     else if (S.players.length >= MAXJ) S.attente.push({ id, name: nomLibre(map[id].nom, connus().map(x => x.name)) });
     else { S.players.push({ id, name: nomLibre(map[id].nom, connus().map(x => x.name)) }); if (Object.keys(avant).length && !Tavlo.actif) toast(`${S.players[S.players.length - 1].name} entre dans le village.`); }
   });
@@ -169,8 +169,10 @@ function recevoir(id, m) {
   if (m.vu === g.id && !g.vus[s.n]) { g.vus[s.n] = 1; ok = true; }
   if (m.vote && typeof m.vote.t === 'number') {
     const v = Object.values(g.ballots).find(x => x.id === m.vote.id);
-    if (voterPour(g, v, s.n, m.vote.t) || voterMort(v, s.n, m.vote.t)) { ok = true; if (v.voters.every(n => v.b[n] !== undefined) && mortsOntVote(v)) fermerVote(v); }
+    if (voterPour(g, v, s.n, m.vote.t) || voterMort(v, s.n, m.vote.t)) { ok = true; pressentir(g, v); if (v.voters.every(n => v.b[n] !== undefined) && mortsOntVote(v)) fermerVote(v); }
   }
+  if (m.mot && recevoirMot(g, s, m.mot)) ok = true;
+  if (m.dict && prendreLePouvoir(g, s, m.dict)) return true;
   if (m.juge && jugePeut(g, s, m.juge)) { if (g.auto) g.juge2 = g.flags.judgeUsed = true; else declencherJuge(`${s.name}, le Juge, demande un 2e vote.`); ok = true; }
   if (m.choix) {
     const p = g.prompts.find(x => x.id === m.choix.id && x.n === s.n), t = seat(g, m.choix.t);
@@ -194,16 +196,17 @@ function makePub() {
   pubGens(pub);
   if (S.screen === 'present' && S.present) { const it = S.present.list[S.present.idx]; pub.present = { r: it.id, n: it.n, i: S.present.idx + 1, t: S.present.list.length }; }
   if (!g) return Object.assign(pub, { phase: 'salon', roster: S.players.map(p => (p.robot ? { id: p.id, name: p.name, b: 1 } : { id: p.id, name: p.name })) });
-  const fin = !!g.ended;
+  const fin = !!g.ended, vainqueurs = fin ? gagnants(g, g.ended.winner) : [];
+  if (g.cachee && !fin) { pub.comp = {}; pub.cachee = 1; }
   pub.phase = fin ? 'fin' : 'jeu'; pub.gid = g.id;
   pub.seats = g.seats.map(x => {
     const o = { id: x.id, n: x.n, name: x.name };
     if (aliveOk(x)) o.a = 1; if (x.out) o.o = 1; if (x.capitaine) o.c = 1; if (x.grp != null) o.g = x.grp; if (x.idiot) o.i = 1;
     if (fin || x.shown || (x.role === 'vv' && !(x.voleur && g.night === 1 && currentStep().sec === 'nuit'))) o.r = x.role; // si le Voleur prend cette carte, on le voit au matin
-    if (fin && isWolf(x)) o.w = 1; if (fin && x.lover) o.l = 1;
+    if (vainqueurs.includes(x.n)) o.v = 1; if (fin && isWolf(x)) o.w = 1; if (fin && x.lover) o.l = 1;
     return o;
   });
-  if (fin) { pub.sec = 'jour'; pub.pas = 'fin'; pub.gagnant = g.ended.winner; pub.titre = titreFin(g.ended.winner); pub.nuits = g.night; pub.pactes = evPactes(g); pub.raison = g.ended.text || ''; return pub; }
+  if (fin) { pub.sec = 'jour'; pub.pas = 'fin'; pub.gagnant = g.ended.winner; pub.titre = titreFin(g.ended.winner); pub.nuits = g.night; pub.pactes = evPactes(g); pub.raison = g.ended.text || ''; pub.recit = g.recit; return pub; }
   const s = currentStep();
   Object.assign(pub, { sec: s.sec, pas: s.key, type: s.type, nuit: g.night });
   if (g.powersLost) pub.perdus = 1;
@@ -219,8 +222,10 @@ function makePub() {
   const v = g.ballots[s.key];
   if (v && (s.type === 'vote' || s.type === 'capitaine')) {
     pub.vote = { id: v.id, kind: v.kind, stage: v.stage, tour: v.tour, cands: v.cands, voters: v.voters, fait: v.voters.filter(n => v.b[n] !== undefined) };
-    if (v.mo) pub.vote.mo = v.mo; if (v.stage === 'clos' && v.res) Object.assign(pub.vote, { mort: v.res.mort, b: v.voters.filter(n => v.b[n] !== undefined).map(n => [n, v.b[n]]), voix: v.res.voix, corb: v.res.corbeau, elu: v.res.elu, ega: v.res.egalite, bouc: v.res.bouc && g.mode !== 'obscur' ? 1 : 0, cap: (g.seats.find(x => x.capitaine) || {}).n || (v.capN || 0) });
+    if (v.res && v.res.dict) { pub.vote.dict = v.res.dict; if (g.votes[s.key]) pub.vote.juste = isWolf(seat(g, v.res.elu)) ? 1 : 0; } if (g.anonyme) pub.vote.anon = 1; // anonyme : personne ne reçoit qui a voté pour qui
+    if (v.mo) pub.vote.mo = v.mo; if (v.stage === 'clos' && v.res) Object.assign(pub.vote, { mort: v.res.mort, b: v.voters.filter(n => v.b[n] !== undefined).map(n => [g.anonyme ? 0 : n, g.anonyme && v.b[n] ? -1 : v.b[n]]), voix: v.res.voix, corb: v.res.corbeau, elu: v.res.elu, ega: v.res.egalite, bouc: v.res.bouc && g.mode !== 'obscur' ? 1 : 0, cap: (g.seats.find(x => x.capitaine) || {}).n || (v.capN || 0) });
   }
+  const mots = motsDuJour(g, s); if (mots.length) pub.mots = mots;
   evPublic(g, s, pub);
   const w = quiManque(g, s); if (w) pub.attend = w;
   if (g.tir && g.tir.key === s.key) pub.tir = { id: g.tir.id, de: g.tir.de, n: g.tir.n };
@@ -246,7 +251,7 @@ function textePublic(g, s) {
     case 'capitaine': return { t: 'Élection du Capitaine', s: 'Sa voix comptera double.' };
     case 'garde': return { t: 'Garde Champêtre', s: 'Il peut lire une carte Événement.' };
     case 'debat': return { t: s.sec === 'jour0' ? 'Premier jour' : 'Jour ' + g.night, s: 'Le village débat. Qui sont les loups ?' };
-    case 'vote': return { t: s.second ? 'Deuxième vote' : s.fete ? `Vote ${s.fete}/2` : 'Le village vote', s: '' };
+    case 'vote': return g.ballots[s.key] && g.ballots[s.key].res && g.ballots[s.key].res.dict ? { t: 'Coup d’État', s: `${nm(g, g.ballots[s.key].res.dict)}, le Dictateur, décide seul.` } : { t: s.second ? 'Deuxième vote' : s.fete ? `Vote ${s.fete}/2` : 'Le village vote', s: '' };
     case 'dusk': return { t: 'Le soleil se couche', s: `La nuit va tomber sur ${v}.` };
     default: return { t: 'Nuit ' + g.night, s: `La nuit est tombée sur ${v}.${g.auto ? '' : ' Ferme les yeux.'}` };
   }
@@ -270,6 +275,9 @@ function makePriv(x) {
   }
   if (nuit) { const me = seatOf(g, 'voyante'); if (g.na.voySent && g.na.voyante != null && me && me.n === x.n) p.vision = { n: g.na.voyante, r: seerSees(seat(g, g.na.voyante).role) }; }
   if (s.type === 'vote' && jugePeut(g, x)) p.juge = g.id + ':' + s.key;
+  if (dictaturePossible(g, x, s)) p.dict = g.id + ':' + s.key;
+  if (motPossible(g, x)) p.mot = 1;
+  if (s.type === 'vote' && x.role === 'mentaliste' && aliveOk(x) && g.ballots[s.key] && g.ballots[s.key].ment) p.ment = g.ballots[s.key].ment;
   const pr = g.prompts[0];
   if (pr && pr.n === x.n && !pr.recu && (pr.type === 'chasseur' || pr.type === 'capitaine')) p.choix = { id: pr.id, k: pr.type };
   return g.auto && !g.ended ? privAuto(g, x, p) : p;
@@ -372,6 +380,7 @@ function recevoirImages(imgs) {
   }).catch(() => {});
 }
 function envoyer(o) {
+  if (OL.envoi.mot && !o.mot && !(monPriv() || {}).mot) delete OL.envoi.mot;
   Object.assign(OL.envoi, o); garderSession(); render();
   if (hote()) { if ([recevoirGens(OL.uid, OL.envoi), recevoir(OL.uid, OL.envoi)].some(Boolean)) changed(); return; } // sans narrateur, l'hôte joue aussi
   Net.envoyer(OL.code, JSON.stringify(OL.envoi)).catch(() => toast('Choix non envoyé. Vérifie ta connexion et réessaie.'));

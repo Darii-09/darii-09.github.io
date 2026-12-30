@@ -240,19 +240,21 @@ A.voterPourLui = d => {
 };
 A.voterPourLuiOk = d => {
   const g = S.game, s = etapeVote(), v = s && g.ballots[s.key]; S.ui.dialog = null; if (!v) return render();
-  if (voterPour(g, v, +d.n, +d.t) && v.voters.every(n => v.b[n] !== undefined)) fermerVote(v);
+  const ok = voterPour(g, v, +d.n, +d.t); if (ok) pressentir(g, v);
+  if (ok && v.voters.every(n => v.b[n] !== undefined)) fermerVote(v);
   changed();
 };
 // Résultat : combien de voix, et qui a voté pour qui. Le même pour le narrateur et les joueurs.
-function voixHtml(nom, voix, b, corb, capN, kind, mort) {
+// anon : vote anonyme. On compte les voix, sans dire à qui elles sont.
+function voixHtml(nom, voix, b, corb, capN, kind, mort, anon) {
   const blancs = b.filter(x => !x[1]).map(x => nom(x[0]));
   if (!voix.length && !blancs.length) return '';
   const max = voix.length ? voix[0][1] : 0;
   return `<div class="voix">${voix.map(([n, x]) => {
-    const qui = b.filter(y => y[1] === n).map(y => nom(y[0]) + (kind === 'elim' && y[0] === capN ? ' (Capitaine, ×2)' : ''));
+    const qui = anon ? [] : b.filter(y => y[1] === n).map(y => nom(y[0]) + (kind === 'elim' && y[0] === capN ? ' (Capitaine, ×2)' : ''));
     if (corb.includes(n)) qui.push('le Corbeau (+2)'); if (mort === n) qui.push('les morts (+1)');
     return `<div class="voix-l ${x === max ? 'max' : ''}"><b>${esc(nom(n))}</b><i style="--p:${Math.round(100 * x / max)}%"></i><span class="nb">${x}</span><small>${esc(qui.join(', '))}</small></div>`;
-  }).join('')}${blancs.length ? `<div class="voix-l blanc"><b>Blanc</b><i style="--p:0%"></i><span class="nb">${blancs.length}</span><small>${esc(blancs.join(', '))}</small></div>` : ''}</div>`;
+  }).join('')}${blancs.length ? `<div class="voix-l blanc"><b>Blanc</b><i style="--p:0%"></i><span class="nb">${blancs.length}</span><small>${anon ? '' : esc(blancs.join(', '))}</small></div>` : ''}</div>`;
 }
 function voteTache(g, s) {
   const v = g.ballots[s.key]; if (!v) return '';
@@ -263,10 +265,10 @@ function voteTache(g, s) {
       ${manque.length ? `<div class="muted" style="font-size:15px">On attend encore. Touche un nom pour voter à sa place.</div><div class="chips">${manque.map(n => `<button class="chip" data-a="voterPourLui" data-n="${n}">${seat(g, n).local ? icon('card-play') : ''}${esc(nm(g, n))}</button>`).join('')}</div>` : ''}
       <div class="row"><button class="btn small" data-a="clore">Clore le vote</button><button class="btn small ghost" data-a="sansVote">Sans les téléphones</button></div></div>`;
   }
-  const r = v.res, h = voixHtml(n => nm(g, n), r.voix, Object.entries(v.b).map(([n, t]) => [+n, t]), r.corbeau, v.capN, v.kind);
-  return `<div class="task"><div class="tt">${icon('vote')}${r.sans ? 'Vote sans les téléphones' : 'Résultat du vote'}</div>${h}
+  const r = v.res, h = voixHtml(n => nm(g, n), r.voix, Object.entries(v.b).map(([n, t]) => [+n, t]), r.corbeau, v.capN, v.kind, r.mort, g.anonyme);
+  return `<div class="task"><div class="tt">${icon('vote')}${r.dict ? 'Le Dictateur décide' : r.sans ? 'Vote sans les téléphones' : g.anonyme ? 'Résultat du vote anonyme' : 'Résultat du vote'}</div>${h}${r.dict ? `<div class="alert warn">${esc(nm(g, r.dict))} prend le pouvoir et condamne ${esc(nm(g, r.elu))}. Valide pour voir la suite.</div>` : ''}
     ${r.bouc ? `<div class="alert warn">Égalité : c’est le Bouc émissaire, ${esc(nm(g, r.elu))}, qui est éliminé.</div>` : r.egalite ? `<div class="alert warn">Égalité entre ${esc(noms(g, r.egalite))}.</div>` : ''}
-    ${!g.votes[s.key] ? `<div class="row">${r.egalite && !r.bouc ? `<button class="btn small primary" data-a="revoter">Revoter entre eux</button>` : ''}<button class="btn small ghost" data-a="refaireVote">Refaire le vote</button></div>` : ''}</div>`;
+    ${!g.votes[s.key] && !r.dict ? `<div class="row">${r.egalite && !r.bouc ? `<button class="btn small primary" data-a="revoter">Revoter entre eux</button>` : ''}<button class="btn small ghost" data-a="refaireVote">Refaire le vote</button></div>` : ''}</div>`;
 }
 function declencherJuge(msg) { const g = S.game; g.juge2 = true; g.flags.judgeUsed = true; toast(msg || 'Un 2e vote est ajouté, juste après celui-ci.'); }
 A.juge2 = () => { declencherJuge(); changed(); };
@@ -335,6 +337,9 @@ function gameTasks(g, s, noPrompt) {
         T.push(tPick('voy', 'Touche le joueur qu’elle regarde', () => [na.voyante], v => { na.voyante = v[0] == null ? null : v[0]; na.voySent = false; }, { ok: pas }));
         if (evSomnaActive(g)) T.push(tInfo('i-somna', `${icon('sleepy')} Somnambulisme : au matin, cette carte sera annoncée, sans dire à qui elle appartient.`));
         break;
+      case 'necro':
+        if (na.necro != null) T.push(tInfo('i-nec', `${B(nm(g, na.necro))} était ${B(roleFull(seat(g, na.necro).role))}.`), tRaw('nec-show', `<div class="row"><button class="btn small primary" data-a="voyanteBig" data-r="${seat(g, na.necro).role}">${icon('eye-target')}Montrer la carte ici</button></div>`));
+        T.push(tPick('nec', 'Touche le mort qu’elle interroge', ...un(na, 'necro'), { ok: x => mortsSecrets(g).includes(x.n) })); break;
       case 'renard':
         if (na.renard != null) { const r = renardSniff(g, na.renard); T.push(tInfo('i-ren', r.found ? `${esc(noms(g, r.seats))} : il y a un loup. Fais signe <b>OUI</b>.` : `${esc(noms(g, r.seats))} : aucun loup. Fais signe <b>NON</b>. Le Renard perd son pouvoir.`)); }
         T.push(tPick('ren', 'Touche le joueur au centre des trois', () => [na.renard], v => { na.renard = v[0] == null ? null : v[0]; na.renardResult = na.renard == null ? null : renardSniff(g, na.renard).found; }, { ok: aliveOk }));
@@ -381,6 +386,7 @@ function gameTasks(g, s, noPrompt) {
       const notes = g.dawnInfo.notes.concat(g.chainNotes); if (notes.length) T.push(tInfo('i-dn2', notes.map(esc).join('<br>')));
     }
   }
+  { const M = motsDuJour(g, s); if (M.length) T.push(tInfo('i-mots', hMots(M, n => nm(g, n)))); }
   if (s.type === 'ours') { const m = seatOf(g, 'montreur'); if (m && !aliveOk(m)) T.push(tInfo('i-bear', `${icon('padlock')} Le Montreur d’Ours est mort, mais le village ne le sait pas : l’ours se tait, comme s’il n’avait rien senti.`)); else if (g.bear && g.bear.growl) T.push(tInfo('i-bear', `${icon('bear-head')} <b>L’ours grogne !</b> Un voisin de ${esc(m.name)} est un loup.`)); }
   if (s.type === 'esprit') {
     const q = na.gq, sp = seat(g, q.n);
@@ -589,7 +595,7 @@ A.promptOk = () => {
   if (p.type === 'chasseur') {
     const out = killSeat(g, p.sel, 'chasseur');
     if (revelable(g, seat(g, p.n).deathCause, seat(g, p.n))) { g.tir = { id: uid(), key: g.stepKey, de: p.n, n: p.sel }; Audio2.cue('tir'); } else Audio2.cue('mort');
-    g.chainNotes.push(`${nm(g, p.n)}, le Chasseur, a tiré sur ${nm(g, p.sel)} (${roleName(seat(g, p.sel).role)}).`, ...out.notes);
+    { const L = [`${nm(g, p.n)}, le Chasseur, a tiré sur ${nm(g, p.sel)} (${roleName(seat(g, p.sel).role)}).`, ...out.notes]; g.chainNotes.push(...L); L.forEach(t => noter(g, t)); }
     apresMorts(g, out); checkWin();
   } else { g.seats.forEach(x => { x.capitaine = x.n === p.sel; }); g.chainNotes.push(`${nm(g, p.sel)} devient Capitaine.`); }
   changed();
@@ -606,6 +612,7 @@ function confirmDawn() {
   g.seats.forEach(x => { if (isWolf(x) && aliveOk(x)) x.meute = meute; });
   const voit = (x, n) => { const r = vueVoyante(g, n); if (x && r) x.vu.push({ k: 'v', t: g.night, n, r }); }, flaire = (x, n) => { const r = renardSniff(g, n); if (x) x.vu.push({ k: 'r', t: g.night, L: r.seats, ok: r.found ? 1 : 0 }); };
   if (na.voyante != null) voit(seatOf(g, 'voyante'), na.voyante);
+  if (na.necro != null) { const x = seatOf(g, 'necro'); if (x) x.vu.push({ k: 'n', t: g.night, n: na.necro, r: seat(g, na.necro).role }); }
   if (na.renard != null) flaire(seatOf(g, 'renard'), na.renard);
   if (g.night === 1 && roleAlive(g, 'cuisinier')) seatOf(g, 'cuisinier').vu.push({ k: 'c', t: 1, p: wolfPairs(g) });
   if (na.com) { const me = seatOf(g, 'comedien'); if (na.com.k === 'cuisinier') { if (me) me.vu.push({ k: 'c', t: g.night, p: wolfPairs(g) }); } else if (na.com.n != null) { if (na.com.k === 'voyante') voit(me, na.com.n); if (na.com.k === 'renard') flaire(me, na.com.n); } }
@@ -613,6 +620,7 @@ function confirmDawn() {
   const out = { died: [], notes: [] };
   for (const d of res.deaths) killSeat(g, d.n, d.cause, out);
   if (g.auto && bonusActif(g, 'noire')) out.died.forEach(d => { seat(g, d.n).cache = 1; });
+  raconterNuit(g, res, out);
   g.dawnDone = true; g.dawnInfo = { died: out.died, notes: res.notes.concat(out.notes) }; g.chainNotes = [];
   revealSet([]); apresMorts(g, out);
   if (g.night === 1 && out.died.some(d => d.role === 'ange')) g.suggest = { winner: 'ange', text: 'L’Ange est mort pendant la première nuit.' }; else checkWin();
@@ -627,6 +635,8 @@ function confirmVote(step) {
   const g = S.game, n = g.voteSel[step.key];
   if (n == null) return openDialog({ title: 'Personne n’est éliminé ?', buttons: [{ label: 'Annuler', a: 'closeDialog' }, { label: 'Personne', a: 'voteNone', args: { k: step.key }, cls: 'primary' }] });
   const v = g.ballots[step.key], out = voteSeat(g, n, !!step.day0);
+  if (v && v.res && v.res.dict) jugerDictateur(g, v.res.dict, n, out);
+  raconterVote(g, n, v, out);
   g.votes[step.key] = { n, died: out.died, idiot: !!out.idiot };
   g.chainNotes = g.chainNotes.concat(out.notes);
   if (out.idiot) { revealSet([{ n, role: 'idiot', cause: 'vote' }], { idiot: true }); g.reveal.cards[0].hid = false; g.reveal.cards[0].up = true; }
@@ -638,7 +648,7 @@ function confirmVote(step) {
   if (!out.idiot) Audio2.cue('mort');
   changed();
 }
-A.voteNone = d => { S.game.votes[d.k] = { none: true }; S.ui.dialog = null; goStep(1); };
+A.voteNone = d => { noter(S.game, 'Le village n’élimine personne.'); S.game.votes[d.k] = { none: true }; S.ui.dialog = null; goStep(1); };
 
 /* ───────── Éliminer, quitter, corriger ───────── */
 function startSeatPick(mode) { S.ui.dialog = null; S.ui.pick = { mode }; S.ui.activeTask = null; render(); }
@@ -646,7 +656,7 @@ function specialPick(n) {
   const g = S.game, mode = S.ui.pick.mode, s = currentStep(), aube = s.type === 'dawn' && !g.dawnDone && g.dawnRes; S.ui.pick = null;
   if (mode === 'quit') {
     quitSeat(g, n); Object.values(g.ballots).forEach(v => { if (v.stage !== 'clos') { v.voters = v.voters.filter(x => x !== n); v.cands = v.cands.filter(x => x !== n); delete v.b[n]; } });
-    annoncer(`${nm(g, n)} a quitté le village.`); toast(`${nm(g, n)} a quitté le village.`); return checkWin();
+    noter(g, `${nm(g, n)} quitte le village.`); annoncer(`${nm(g, n)} a quitté le village.`); toast(`${nm(g, n)} a quitté le village.`); return checkWin();
   }
   if (aube) { if (!g.dawnRes.deaths.some(d => d.n === n)) g.dawnRes.deaths.push({ n, cause: 'mj' }); if (mode === 'eliminate') toast('Ajouté aux morts de ce matin.'); return; }
   if (!g.pendingDawn.some(p => p.n === n)) { g.pendingDawn.push({ n, cause: 'mj' }); toast(`${nm(g, n)} sera annoncé mort au prochain matin.`); }
@@ -730,7 +740,7 @@ A.menu = () => openDialog({ title: 'Menu du narrateur', html: `<div class="menu-
     ${S.phone ? `<button class="btn" data-a="menuRoles">${icon('eye-target')}${S.ui.showRoles ? 'Masquer les rôles' : 'Afficher les rôles'}</button><button class="btn" data-a="menuSound">${icon('sound-on')}Son et musique</button>` : ''}
     <button class="btn" data-a="eliminate">${icon('death-skull')}Éliminer un joueur</button><button class="btn" data-a="quit">${icon('exit-door')}Un joueur s’en va</button>
     <button class="btn" data-a="redistribute">${icon('cycle')}Redistribuer les rôles</button><button class="btn" data-a="endPick">${icon('crown')}Finir la partie</button>
-    ${Tavlo.actif ? `<button class="btn" data-a="reglages">${icon('cog')}Réglages</button><button class="btn" data-a="settings">${icon('card-play')}Images et sons</button>` : ''}<button class="btn" data-a="versSalon">${icon('campfire')}${Tavlo.actif ? 'Arrêter la partie' : 'Arrêter et revenir au salon'}</button></div>`, buttons: [{ label: 'Fermer', a: 'closeDialog' }] });
+    ${Tavlo.actif ? `<button class="btn" data-a="reglages">${icon('cog')}Réglages</button>` : ''}<button class="btn" data-a="versSalon">${icon('campfire')}${Tavlo.actif ? 'Arrêter la partie' : 'Arrêter et revenir au salon'}</button></div>`, buttons: [{ label: 'Fermer', a: 'closeDialog' }] });
 A.menuRoles = () => { S.ui.dialog = null; S.ui.showRoles = !S.ui.showRoles; render(); };
 A.menuSound = () => { S.ui.dialog = null; S.ui.soundPanel = true; render(); };
 A.toggleRoles = () => { S.ui.showRoles = !S.ui.showRoles; render(); };

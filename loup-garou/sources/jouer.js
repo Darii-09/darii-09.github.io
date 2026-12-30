@@ -2,6 +2,7 @@
 // Pour chaque rôle : la question, le bouton une fois la cible touchée (n : prénoms), sa couleur, et le signe posé sur la cible
 const DEMANDES = {
   voyante: { q: 'Touche quelqu’un pour voir sa carte.', b: n => 'Voir la carte ' + de(n), s: 'crystal-ball', c: 'bleu' },
+  necro: { q: 'Touche un mort : tu verras la carte qu’il avait.', b: n => 'Interroger ' + n, s: 'candle-flame', c: 'noir' },
   renard: { q: 'Touche quelqu’un : tu sentiras s’il y a un loup chez lui ou ses deux voisins.', b: n => 'Flairer ' + n, s: 'fox-head', c: 'orange', voisins: 1 },
   cupidon: { q: 'Touche deux personnes : elles tomberont amoureuses.', b: n => 'Unir ' + n, non: 'Pas cette nuit', s: 'hearts', c: 'rouge', ic: 'heart-wings' },
   enfant: { q: 'Touche ton modèle. S’il meurt, tu deviens loup.', b: n => 'Prendre ' + n + ' pour modèle', s: 'paw-print', c: 'bleu' },
@@ -41,7 +42,7 @@ function nouvelles(p, moi, pr) {
     if (p.auto && !moi.o && !pr.choix && !(p.rev && p.rev.cards.some(c => c.n === moi.n && !c.u && !c.h)) && !enSursis(p).includes(moi.n)) plus('mort', 'tombstone', 'Tu es mort', 'Si vous vous parlez en vocal, coupe ton micro : les vivants ne doivent plus t’entendre. Tu peux suivre la partie, écrire aux autres morts' + (pr.mini ? (pr.mini.g ? ', et jouer pour aider ton camp.' : ', et jouer en attendant.') : '.'));
     return L;
   }
-  if (pr.amour) plus('amour' + pr.amour, 'lovers', 'Tu es amoureux ' + de(nomPub(pr.amour)), 'Si l’un de vous meurt, l’autre meurt aussi. Et si l’un est loup et l’autre non, vous gagnez en restant les deux derniers.' + (p.auto ? ' Vous pouvez vous parler en secret chaque nuit.' : ''));
+  if (pr.amour) plus('amour' + pr.amour, 'lovers', 'Tu es amoureux ' + de(nomPub(pr.amour)), 'Si l’un de vous meurt, l’autre meurt aussi. Si vous n’êtes pas du même camp, vous gagnez seulement en restant les deux derniers.' + (p.auto ? ' Vous pouvez vous parler en secret chaque nuit.' : ''));
   if (pr.inf) plus('inf', 'werewolf', 'Tu as été infecté', 'Tu es maintenant un loup, et le village ne le sait pas. Tu gardes ton pouvoir, et tu chasses avec la meute dès la nuit prochaine.');
   if (pr.conv) plus('conv', 'wolf-head', 'Tu deviens loup', `${pr.mod ? nomPub(pr.mod) + ', ton modèle, est mort. ' : 'Ton modèle est mort. '}Tu chasses avec la meute dès la nuit prochaine.`);
   if (pr.charme) plus('charme', 'musical-notes', 'Tu es charmé', `Le Joueur de flûte t’a ensorcelé${pr.charme.length ? ', avec ' + listePub(pr.charme) : ''}. Il gagne quand tous les vivants sont charmés.`);
@@ -65,7 +66,7 @@ function hNouvellesCachees(p, moi, pr) {
 /* ───────── La nuit ───────── */
 function nuitAuto(p, moi, pr) {
   const act = pr && pr.act, carte = `<button class="btn" data-a="ouvrirCarte">${icon('card-play')}Ma carte</button>`, amour = pr && pr.can && pr.can.a ? hDiscussion('a', 'Avec ' + nomPub(pr.amour)) : '';
-  if (!moi.a) return { corps: `<div class="jr-nuit basse"><div class="lune">${icon('tombstone')}</div>${tete('Nuit ' + p.nuit, 'Tu es mort. La nuit se joue sans toi.')}</div>${hMini(pr)}${hDiscussion('m', 'Entre morts')}`, bas: carte };
+  if (!moi.a) return { corps: `<div class="jr-nuit basse"><div class="lune">${icon('tombstone')}</div>${tete('Nuit ' + p.nuit, 'Tu es mort. La nuit se joue sans toi.')}</div>${hMonMot(pr)}${hMini(pr)}${hDiscussion('m', 'Entre morts')}`, bas: carte };
   if (act && act.k === 'loups') return acteLoups(p, moi, act);
   if (act && !act.fait && !(OL.envoi.act && OL.envoi.act.id === act.id)) return acteJoueur(p, moi, act);
   if (pr && pr.dort) return { corps: `<div class="jr-nuit ${amour ? 'basse' : ''}"><div class="lune">${icon('sleepy')}</div>${tete('Tu dors trop bien', 'Des loups morts t’ont jeté un sort : ton pouvoir ne marche pas cette nuit. Il reviendra demain.')}</div>${amour}`, bas: carte };
@@ -88,6 +89,7 @@ function resultat(p, r) {
   if (v == null) return dit(roleActe(r.k).icon, 'C’est noté', 'Tu passes ton tour cette nuit.');
   if (r.k === 'voyante') return vu(x);
   if (r.k === 'renard') return flair(x);
+  if (r.k === 'necro') return `${tete(nomPub(x.n), 'était ' + roleFull(x.r))}<div class="jr-centre">${gameCard(x.r, { size: 'lg' })}</div>`;
   if (r.k === 'comedien') return x ? (v.k === 'voyante' ? vu(x) : flair(x)) : dit(ROLE[v.k].icon, 'C’est joué', `Tu as joué ${roleFull(v.k)}${v.k === 'cuisinier' ? ' : tu auras la réponse au matin' : ' sur ' + nomPub(v.n)}.`);
   if (r.k === 'gitane') return dit('candle-flame', 'C’est noté', `Demain, ${nomPub(v.n)} posera ta question aux morts.`);
   const T = { cupidon: L => `${oui(L)} sont amoureux. Ils viennent d’être prévenus.`, enfant: n => `Ton modèle est ${nomPub(n)}.`, corbeau: n => `${nomPub(n)} aura deux voix de plus contre lui demain.`, squatteur: n => `Tu dors chez ${nomPub(n)}.`, salvateur: n => `Tu veilles sur ${nomPub(n)} jusqu’au matin.`, protecteur: n => `Tu veilles sur ${nomPub(n)} jusqu’au matin.`,
@@ -174,19 +176,18 @@ const manquants = (L, moi) => { const M = L.filter(n => n !== moi.n); return M.l
 /* ───────── Le jour ───────── */
 A.refaire = d => envoyer({ refaire: d.id });
 A.pretAVoter = () => envoyer({ pret: OL.pub.gid + ':' + OL.pub.pas });
-const lienHote = '<button class="lien discret" data-a="commandes">commandes de l’hôte</button>';
 function jourAuto(p, moi, pr) { // s'ajoute à l'écran de jour habituel
-  let h = '', bas = null; const h0 = hote(), mene = h0 ? 'toi' : nomHote();
+  let h = '', bas = null;
   if (p.morts && !p.indice) h += `<div class="info">${icon('tombstone')} ${esc(p.morts)}</div>`;
   if (p.indice) h += `<div class="indice"><b>Indice des morts</b><p>Il y a au moins un loup parmi ces quatre.</p><div class="chips centre">${p.indice.map(n => `<span class="chip mini">${esc(nomPub(n))}</span>`).join('')}</div></div>`.replace('ces quatre', p.indice.length === 4 ? 'ces quatre' : 'eux');
   if (p.refaire) { const dit = OL.envoi.refaire === p.refaire.id, vote = p.vote && p.vote.voters.includes(moi.n); h += `<div class="jr-deux">${vote ? gros('cycle', dit ? 'Tu veux refaire le vote' : 'Refaire le vote', `${p.refaire.n} sur ${p.refaire.sur} nécessaires`, `data-a="refaire" data-id="${p.refaire.id}"`, 'bleu', dit) : `<div class="info">Deuxième chance : ${p.refaire.n} sur ${p.refaire.sur} veulent refaire le vote.</div>`}${minuteur(p.refaire.fin)}</div>`; }
   if (!moi.a && !(p.vote && p.vote.stage === 'ouvert' && p.vote.mo && p.vote.mo.includes(moi.n))) h += hMini(pr); // d'abord le vote des morts
   if (p.verdict) h += `<div class="info">${esc(p.verdict)}</div>`;
   if (pr && pr.juge && moi.a) h += OL.envoi.juge === pr.juge ? `<div class="info">${icon('gavel')} Il y aura un deuxième vote.</div>` : `<div class="jr-deux">${gros('gavel', 'Exiger un 2e vote', 'pouvoir du Juge, une seule fois', `data-a="demanderVote" data-id="${pr.juge}"`, 'noir')}</div>`;
-  if (p.type === 'dusk' && p.libre) h += `<p class="attente">${h0 ? `Tu fais tomber la nuit quand tu veux, dans les ${lienHote}` : `${esc(mene)} fera tomber la nuit. Vous pouvez encore parler.`}</p>`;
+  if (p.type === 'dusk' && p.libre) { const pret = p.prets.includes(moi.n) || OL.envoi.pret === p.gid + ':' + p.pas; h += `<p class="attente">La nuit tombe quand ${p.quota} ${p.quota > 1 ? 'joueurs sont prêts' : 'joueur est prêt'} : ${p.prets.length} pour l’instant.</p>`; if (moi.a) bas = `<button class="btn primary big" data-a="pretAVoter" ${pret ? 'disabled' : ''}>${icon('moon')}${pret ? 'Tu es prêt' : 'Prêt à dormir'}</button>`; }
   if (p.type === 'debat') {
     const pret = p.prets.includes(moi.n) || OL.envoi.pret === p.gid + ':' + p.pas, n = p.prets.length;
-    h += p.libre ? `<p class="attente">Temps libre. ${n > 1 ? n + ' joueurs sont prêts' : n ? 'Un joueur est prêt' : 'Personne n’est encore prêt'} à voter. ${h0 ? `Tu ouvres le vote dans les ${lienHote}` : esc(mene) + ' ouvrira le vote.'}</p>` : `<p class="attente">${n} sur ${p.quota} prêts à voter${n >= p.quota ? '. Le vote commence.' : ''}</p>`;
+    h += `<p class="attente">${p.libre ? 'Temps libre. ' : ''}${n} sur ${p.quota} prêts à voter${n >= p.quota ? '. Le vote commence.' : ''}</p>`;
     bas = `<button class="btn primary big" data-a="chatOuvrir" data-c="v" data-f="1">${icon('talk')}${moi.a ? 'Parler' : 'Lire'}</button>${moi.a ? `<button class="btn small" data-a="pretAVoter" ${pret ? 'disabled' : ''}>${pret ? 'Prêt' : 'Prêt à voter'}</button>` : `<button class="btn small" data-a="chatOuvrir" data-c="m" data-f="1">Entre morts</button>`}<button class="btn small ghost" data-a="ouvrirCarte" aria-label="Ma carte">${icon('card-play')}</button>`;
   }
   return { h, bas };
@@ -212,7 +213,7 @@ A.menuHote = () => openDialog({ title: Tavlo.actif ? 'Menu' : `Partie ${OL.code}
   const T = Tavlo.actif, en = enJeu() && S.game.auto;
   return `<div class="menu-list">${en ? `<button class="btn" data-a="commandes">${icon('hourglass')}Commandes de l’hôte</button>` : ''}
     <button class="btn" data-a="gens">${icon('three-friends')}Joueurs${aVoir() ? ` (${[S.attente.length && S.attente.length + ' en attente', absents().length && absents().length + ' hors ligne'].filter(Boolean).join(', ')})` : ''}</button>${en ? `<button class="btn" data-a="autoRetirer">${icon('exit-door')}Un joueur s’en va</button>` : ''}
-    ${T ? `<button class="btn" data-a="reglages">${icon('cog')}Réglages</button>` : `<button class="btn" data-a="passerHote">${icon('crown')}Changer d’hôte</button><button class="btn" data-a="partager">${icon('entry-door')}Inviter quelqu’un</button>`}<button class="btn" data-a="photo">${icon('photo-camera')}Ma photo</button><button class="btn" data-a="menuSon">${icon('sound-on')}Son et musique</button>${T ? `<button class="btn" data-a="settings">${icon('card-play')}Images des cartes</button>` : ''}${T && !en ? '' : `<button class="btn" data-a="versSalon">${icon('campfire')}${T ? 'Arrêter la partie' : 'Arrêter et revenir au salon'}</button>`}</div>`; }, buttons: [{ label: 'Fermer', a: 'closeDialog' }] });
+    ${T ? `<button class="btn" data-a="reglages">${icon('cog')}Réglages</button>` : `<button class="btn" data-a="passerHote">${icon('crown')}Changer d’hôte</button><button class="btn" data-a="partager">${icon('entry-door')}Inviter quelqu’un</button>`}<button class="btn" data-a="photo">${icon('photo-camera')}Ma photo</button><button class="btn" data-a="menuSon">${icon('sound-on')}Son et musique</button>${T && !en ? '' : `<button class="btn" data-a="versSalon">${icon('campfire')}${T ? 'Arrêter la partie' : 'Arrêter et revenir au salon'}</button>`}</div>`; }, buttons: [{ label: 'Fermer', a: 'closeDialog' }] });
 /* Les commandes de l'hôte, au second plan : un lien discret en bas de l'écran ou le menu, puis un appui long */
 const maintien = (a, t, cls, attrs) => `<button class="btn maintien ${cls || ''}" data-hold="${a}" ${attrs || ''}><i></i><span>${esc(t)}</span></button>`;
 A.commandes = () => { if (enJeu() && S.game.auto) openDialog({ title: 'Commandes de l’hôte', cls: 'commandes', vue: () => {
@@ -220,7 +221,7 @@ A.commandes = () => { if (enJeu() && S.game.auto) openDialog({ title: 'Commandes
   const g = S.game, a = g.auto, E = etapeHote(), chrono = (g.prompts[0] || a.choix || a).fin;
   return `<p>${esc(E.etat)}</p>${maintien('autoPasser', E.bouton, 'primary big', `data-sur="${esc(E.id)}"`)}<p class="muted">Garde le doigt appuyé une seconde.</p>
     <div class="row centre">${maintien('autoPause', a.pause ? 'Reprendre' : 'Pause', 'small')}${chrono && !a.pause ? maintien('autoPlus', '+ 1 minute', 'small') : ''}</div>`; }, buttons: [{ label: 'Fermer', a: 'closeDialog' }] }); };
-const hHote = p => { const l = p.libre && ['dist', 'debat', 'vote', 'capitaine', 'dusk'].includes(p.type); return `<button class="lien discret" data-a="commandes">Commandes de l’hôte${l ? ' : ' + esc(etapeHote().bouton.toLowerCase()) : ''}</button>`; };
+const hHote = () => '<button class="lien discret" data-a="commandes">Commandes de l’hôte</button>'; // rarement utile : la partie avance seule
 // Appui long : le bouton se remplit, et rien ne se redessine pendant ce temps
 let appui = null; const APPUI_MS = 900;
 function lacherAppui() { if (!appui) return; clearTimeout(appui.t); appui.el.classList.remove('appuie'); appui = null; }

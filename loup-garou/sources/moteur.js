@@ -8,6 +8,14 @@ const MODES = [
   { id: 'mixte', nom: 'Clair-obscur', d: 'Seuls les éliminés du vote sont révélés. Les morts de la nuit gardent leur secret.' },
   { id: 'obscur', nom: 'Obscur', d: 'Aucun rôle n’est révélé avant la fin de la partie.' },
 ];
+const VOTES = [
+  { id: 'visible', nom: 'Votes visibles', d: 'Après le vote, tout le monde voit qui a voté pour qui.' },
+  { id: 'anonyme', nom: 'Votes anonymes', d: 'On voit seulement le nombre de voix.' },
+];
+const FINS = [
+  { id: 'rapide', nom: 'Fin rapide', d: 'La partie s’arrête dès que les loups ne peuvent plus perdre.' },
+  { id: 'bout', nom: 'Jusqu’au bout', d: 'Les loups doivent éliminer tous les autres.' },
+];
 const GROUPES = ['Lune', 'Soleil'];
 
 function uid() { return Math.random().toString(36).slice(2, 10); }
@@ -65,11 +73,12 @@ function newGame(setup, joueurs) {
   const g = {
     id: uid(), players: joueurs.length, wolves: setup.wolves, comp, mode: setup.mode || 'clair',
     capitaine: setup.capitaine !== false, garde: !!setup.garde,
+    finir: setup.finir || 'rapide', anonyme: setup.votes === 'anonyme', mot: setup.mot !== false, cachee: !!setup.cachee, recit: [],
     night: 1, stepKey: null, started: Date.now(), powersLost: false, ended: null, pendingDawn: [],
     angeDay: !!comp.ange, dawnDone: false, juge2: false, announce: null, suggest: null, vus: {},
     ev: evInit(setup.events),
     seats: joueurs.map((j, i) => Object.assign(newSeat(i + 1), { id: j.id, name: j.name, local: !!j.local, robot: !!j.robot, role: sieges[i] })),
-    flags: { gmlActive: true, infectUsed: false, witchLife: true, witchDeath: true, renardOn: true, judgeUsed: false,
+    flags: { gmlActive: true, infectUsed: false, witchLife: true, witchDeath: true, renardOn: true, judgeUsed: false, dictUsed: false,
       salvLast: null, squatLast: null, center: centre, voleurTook: null, comPow: comp.comedien ? pouvoirsComedien(comp) : [], questions: [] },
     na: newNightActions(), prompts: [], ballots: {}, votes: {}, voteSel: {}, chainNotes: [], dernierVote: null, votants: null,
   };
@@ -80,7 +89,7 @@ function newGame(setup, joueurs) {
 function newSeat(n) { return { n, id: null, name: '', local: false, role: null, alive: true, out: false, lover: false, charmed: false, infected: false, capitaine: false,
   converted: false, wolfChoice: false, model: null, lives: 2, idiot: false, shown: false, grp: null, meute: null, vu: [], deathCause: null, deadNight: null }; }
 function newNightActions() { return { squat: null, protect: null, garde1: null, wolves: null, infect: false, gml: null, lgb: null,
-  save: null, poison: null, assassin: null, renard: null, renardResult: null, corbeau: null, charms: [], voyante: null, voySent: false, com: null, gq: null }; }
+  save: null, poison: null, assassin: null, renard: null, renardResult: null, corbeau: null, charms: [], voyante: null, voySent: false, necro: null, com: null, gq: null }; }
 
 /* ───────── Places ───────── */
 function seat(g, n) { return g.seats[n - 1]; }
@@ -139,6 +148,21 @@ const QUESTIONS = [
 const QUESTION = Object.fromEntries(QUESTIONS.map(q => [q.id, q]));
 function questionsLibres(g) { return QUESTIONS.filter(q => !g.flags.questions.includes(q.id) && (!q.ok || q.ok(g))); }
 
+/* ───────── Mentaliste : le village vise-t-il un loup ? ─────────
+   La réponse est figée la première fois : sinon, en changeant sa voix, il testerait tout le monde un par un. */
+function pressentir(g, v, presque) {
+  const x = g.seats.find(s => s.role === 'mentaliste' && aliveOk(s));
+  if (!x || g.powersLost || !v || v.kind !== 'elim' || v.stage !== 'ouvert' || v.ment != null || !v.voters.includes(x.n)) return false;
+  if (!presque && !v.voters.every(n => n === x.n || v.b[n] !== undefined)) return false;
+  const voix = {}; for (const [n, t] of Object.entries(v.b)) if (t) voix[t] = (voix[t] || 0) + (seat(g, +n).capitaine ? 2 : 1);
+  const max = Math.max(0, ...Object.values(voix)), L = Object.keys(voix).filter(t => voix[t] === max);
+  v.ment = !max ? 'rien' : L.length > 1 ? 'egal' : isWolf(seat(g, +L[0])) ? 'loup' : 'non'; return true;
+}
+
+/* ───────── Dictateur ───────── */
+// Pendant le débat, sauf les jours où un événement change déjà le vote
+function dictaturePossible(g, x, s) { const ev = g.ev && g.ev.cur && g.ev.cur.day === g.night ? g.ev.cur.id : null; return x.role === 'dictateur' && aliveOk(x) && !g.flags.dictUsed && !g.powersLost && !!s && s.type === 'debat' && s.sec === 'jour' && !['eclair', 'fete', 'piece', 'pacte'].includes(ev); }
+
 /* ───────── Résolution de la nuit ───────── */
 const WOLF_ATTACKS = new Set(['loups', 'gml', 'lgb']);
 function resolveNight(g) {
@@ -186,7 +210,7 @@ function resolveNight(g) {
   return { deaths, notes, infections, lives };
 }
 function causeLabel(c) {
-  return ({ loups: 'loups', gml: 'Grand Méchant Loup', lgb: 'Loup Blanc', poison: 'poison', assassin: 'Assassin', vote: 'vote',
+  return ({ loups: 'loups', gml: 'Grand Méchant Loup', lgb: 'Loup Blanc', poison: 'poison', assassin: 'Assassin', vote: 'vote', dictature: 'abus de pouvoir',
     chasseur: 'Chasseur', amour: 'chagrin d’amour', explosion: 'explosion', chevalier: 'épée rouillée', mj: 'narrateur', potion: 'potion perdue' })[c] || c;
 }
 // Ce que la Sorcière voit : les victimes des loups, avant ses potions
@@ -259,7 +283,9 @@ function vueVoyante(g, n) {
   const r = seerSees(seat(g, n).role), b = g.auto && g.auto.bonus;
   return b && b.id === 'brouillard' ? null : b && b.id === 'piste' && WOLF_ROLES.has(r) ? 'villageois' : r;
 }
-function revelable(g, cause, x) { return x && x.cache ? false : g.mode === 'clair' || (g.mode === 'mixte' && cause === 'vote'); }
+function revelable(g, cause, x) { return x && x.cache ? false : g.mode === 'clair' || (g.mode === 'mixte' && (cause === 'vote' || cause === 'dictature')); }
+// Les morts dont le village ne connaît pas la carte : ceux que la Nécromancienne peut interroger
+const mortsSecrets = g => g.seats.filter(s => !s.alive && !s.out && !s.shown).map(s => s.n);
 
 /* ───────── Votes sur les téléphones ───────── */
 // kind : 'elim' (élimination) ou 'cap' (Capitaine). stage : attente, ouvert, clos. b : { place du votant: place visée ou 0 (blanc) }
@@ -299,40 +325,52 @@ function depouiller(g, v, premier) {
 }
 
 /* ───────── Victoire ───────── */
-/* Les loups aussi nombreux que les autres ont gagné, sauf si quelqu'un peut encore renverser la partie :
-   un pouvoir qui tue ou protège, un rôle solitaire, un couple loup et villageois, ou une majorité au vote. */
+// Le camp pour lequel quelqu'un joue vraiment, ses changements compris
+const SOLITAIRES = ['assassin', 'flute', 'sectaire'];
+const campJeu = s => (s.role === 'lgb' ? 'lgb' : isWolf(s) ? 'loups' : SOLITAIRES.includes(s.role) ? s.role : 'village');
+// Deux amoureux de camps différents : ils n'ont plus qu'un but, rester les deux derniers
+function coupleMixte(g) { const L = g.seats.filter(s => s.lover); return L.length === 2 && campJeu(L[0]) !== campJeu(L[1]) ? L : null; }
+/* Fin rapide : les loups aussi nombreux que les autres ont gagné, sauf si quelqu'un peut encore renverser la partie :
+   un pouvoir qui tue ou protège, un rôle solitaire, un couple de camps différents, ou une majorité au prochain vote. */
 function renversable(g, alive, wolves) {
   const autres = alive.filter(s => !isWolf(s)), P = !g.powersLost, f = g.flags;
-  if (alive.some(s => s.lover && isWolf(s)) && autres.some(s => s.lover)) return true;
+  if ((coupleMixte(g) || []).some(aliveOk)) return true;
   for (const s of autres) {
-    if (s.role === 'assassin' || s.role === 'flute' || s.role === 'sectaire') return true;
+    if (SOLITAIRES.includes(s.role)) return true;
     if (s.role === 'comedien' && f.comPow.some(k => k === 'salvateur' || k === 'corbeau')) return true;
-    if (P && (['chasseur', 'salvateur', 'chevalier', 'kamikaze', 'corbeau', 'squatteur'].includes(s.role) || (s.role === 'sorciere' && f.witchDeath && g.na.poison == null))) return true;
+    if (P && (['chasseur', 'salvateur', 'chevalier', 'kamikaze', 'corbeau', 'squatteur'].includes(s.role) || (s.role === 'sorciere' && f.witchDeath && g.na.poison == null) || (s.role === 'dictateur' && !f.dictUsed))) return true;
   }
   if (g.pendingDawn.some(p => p.cause === 'chevalier' && aliveOk(seat(g, p.n)))) return true; // l'épée rouillée n'a pas encore frappé
-  const cap = alive.find(s => s.capitaine);
-  return autres.length + (cap && !isWolf(cap) ? 1 : 0) > wolves.length + (cap && isWolf(cap) ? 1 : 0);
+  // Le soir, une fois les votes finis, la meute frappe avant le prochain vote : il y aura un villageois de moins
+  const soir = g.dawnDone && Object.keys(g.votes).length > 0 && buildSteps(g).filter(x => x.type === 'vote').every(x => g.votes[x.key]) && !autres.some(s => s.role === 'ancien' && s.lives > 1);
+  const cap = alive.find(s => s.capitaine), voix = autres.filter(s => !s.idiot).length - (soir ? 1 : 0), b = g.auto && g.auto.bonus;
+  const plus = (voix > 0 && cap && !isWolf(cap) ? 1 : 0) + (!soir && b && b.id === 'voix' && b.nuit === g.night ? 1 : 0); // Capitaine, et voix gagnée par les morts
+  return voix + plus > wolves.length + (cap && isWolf(cap) ? 1 : 0);
 }
 function checkVictory(g) {
   const alive = living(g);
   if (alive.length === 0) return { winner: 'egalite', text: 'Plus personne en vie : égalité.' };
-  const lovers = alive.filter(s => s.lover);
-  if (alive.length === 2 && lovers.length === 2 && isWolf(lovers[0]) !== isWolf(lovers[1])) return { winner: 'amoureux', text: 'Il ne reste que les amoureux.' };
-  if (alive.length === 1) {
-    const r = alive[0].role;
-    if (r === 'lgb') return { winner: 'lgb', text: 'Le Loup-Garou Blanc est le dernier survivant.' };
-    if (r === 'assassin') return { winner: 'assassin', text: 'L’Assassin est le dernier survivant.' };
-  }
-  const flute = alive.find(s => s.role === 'flute');
-  if (flute && alive.every(s => s.n === flute.n || s.charmed)) return { winner: 'flute', text: 'Tous les survivants sont charmés.' };
-  const sect = alive.find(s => s.role === 'sectaire');
+  const mx = coupleMixte(g), couple = mx && mx.every(aliveOk) ? mx : [], seul = alive.length === 1 ? campJeu(alive[0]) : null;
+  if (couple.length && alive.length === 2) return { winner: 'amoureux', text: 'Il ne reste que les amoureux.' };
+  if (seul === 'lgb') return { winner: 'lgb', text: 'Le Loup-Garou Blanc est le dernier survivant.' };
+  if (seul === 'assassin') return { winner: 'assassin', text: 'L’Assassin est le dernier survivant.' };
+  const flute = alive.find(s => campJeu(s) === 'flute'), avecLui = flute && couple.includes(flute);
+  if (flute && alive.every(s => s.n === flute.n || s.charmed || (avecLui && couple.includes(s)))) return avecLui ? { winner: 'amoureux', text: 'Tous les survivants sont charmés : le Joueur de flûte gagne avec son amour.' } : { winner: 'flute', text: 'Tous les survivants sont charmés.' };
+  const sect = alive.find(s => campJeu(s) === 'sectaire' && !couple.includes(s));
   if (sect && sect.grp != null && !alive.some(s => s.grp !== sect.grp)) return { winner: 'sectaire', text: `Tout le groupe ${GROUPES[1 - sect.grp]} est éliminé.` };
-  const wolves = alive.filter(isWolf);
-  const solos = alive.filter(s => s.role === 'assassin' || s.role === 'flute' || s.role === 'lgb');
-  if (wolves.length === 0 && solos.length === 0) return { winner: 'village', text: 'Il n’y a plus aucun loup.' };
-  if (wolves.length === alive.length && !alive.some(s => s.role === 'lgb')) return { winner: 'loups', text: 'Il ne reste que des loups.' };
-  if (wolves.length && wolves.length * 2 >= alive.length && !alive.some(s => s.role === 'lgb') && !renversable(g, alive, wolves)) return { winner: 'loups', text: 'Les loups sont au moins aussi nombreux que les autres : le village ne peut plus gagner.' };
+  const wolves = alive.filter(isWolf), blanc = alive.some(s => s.role === 'lgb');
+  if (!wolves.length && !flute && !alive.some(s => campJeu(s) === 'assassin')) return { winner: 'village', text: 'Il n’y a plus aucun loup.' };
+  if (blanc || !wolves.length) return null;
+  if (wolves.length === alive.length) return { winner: 'loups', text: 'Il ne reste que des loups.' };
+  if (g.finir !== 'bout' && wolves.length * 2 >= alive.length && !renversable(g, alive, wolves)) return { winner: 'loups', text: 'Les loups sont au moins aussi nombreux que les autres : le village ne peut plus gagner.' };
   return null;
+}
+// Qui a gagné, personne par personne : les morts gagnent avec leur camp, un couple de camps différents ne gagne qu'ensemble
+function gagnants(g, w) {
+  const mx = coupleMixte(g) || [], L = g.seats.filter(s => !s.out);
+  if (w === 'amoureux') return L.filter(s => s.lover).map(s => s.n);
+  if (w === 'ange') return L.filter(s => s.role === 'ange').map(s => s.n);
+  return L.filter(s => campJeu(s) === w && !mx.includes(s)).map(s => s.n);
 }
 const WINNERS = [
   { id: 'village', name: 'Le village' }, { id: 'loups', name: 'Les Loups-Garous' }, { id: 'amoureux', name: 'Les amoureux' },
@@ -349,6 +387,7 @@ function roleInPlay(g, id) {
 }
 function auCalendrier(g, c, night) {
   if (c.when === 'first') return night === 1;
+  if (c.when === 'afterFirst') return night > 1;
   if (c.when === 'even') return night % 2 === 0;
   if (c.when === 'firstOdd') return night % 2 === 1;
   if (c.when === 'untilUsed') return !g.cupidonUsed;
@@ -360,6 +399,7 @@ function callActive(g, c, night) {
   const f = g.flags;
   if (c.key === 'juge') { const s = seatOf(g, 'juge'); return !!(s && s.local); } // sinon il a son bouton
   if (c.key === 'ipdl' && f.infectUsed) return false;
+  if (c.key === 'necro' && !mortsSecrets(g).length) return false;
   if (c.key === 'gml' && !f.gmlActive) return false;
   if (c.key === 'renard' && !f.renardOn) return false;
   if (c.key === 'sorciere' && !f.witchLife && !f.witchDeath) return false;

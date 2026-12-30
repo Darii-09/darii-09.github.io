@@ -55,8 +55,9 @@ function gameCard(roleId, opt) {
   const name = opt.name || (roleId ? (ROLE[roleId] ? ROLE[roleId].name : roleId) : '');
   const u = roleId ? imgUrl(roleId) : null;
   const art = u ? `<img src="${esc(u)}" alt="">` : `<span class="medal">${icon(opt.icon || (roleId && ROLE[roleId] ? ROLE[roleId].icon : 'moon'))}</span>`;
+  const mot = Math.max(...name.split(/[\s-]/).map(m => m.length)); // un mot très long se fait plus petit
   return `<div class="gcard camp-${roleId ? campOf(roleId) : 'special'} sz-${opt.size || 'md'} ${u ? 'has-img' : ''} ${opt.cls || ''}">
-    <div class="gcard-art">${art}</div><div class="gcard-name"><span>${esc(name)}</span></div></div>`;
+    <div class="gcard-art">${art}</div><div class="gcard-name"><span${mot > 11 ? ` style="font-size:${Math.round(850 / mot) / 100}em"` : ''}>${esc(name)}</span></div></div>`;
 }
 
 /* ---------- Feu de camp en aplats (corail, indigo, crème) ---------- */
