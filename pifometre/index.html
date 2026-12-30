@@ -116,6 +116,9 @@ strong { white-space: nowrap; } .btn [data-pct] { margin-left: -3px; }
 .nw { white-space: nowrap; }
 #dial .tele .ecran { aspect-ratio: 5 / 4; } .feuille .puce:not(.on) { background: var(--v2); }
 
+/* Dans Tavlo : pas de colonne d'invitation, et les réglages se lisent d'un trait */
+.salon.tavlo .cols.une { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; max-width: 760px !important; } .tavlo .gens { width: 100%; justify-content: center; grid-template-columns: repeat(auto-fit, minmax(76px, 104px)); }
+
 </style>
 </head>
 <body>
@@ -140,7 +143,9 @@ const plur = (n, un, des) => `${n} ${n > 1 ? des : un}`;
 const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const et = L => (L.length < 2 ? L.join('') : L.slice(0, -1).join(', ') + ' et ' + L[L.length - 1]);
 const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-const CLE = { nom: 'pifometre.nom', sess: 'pifometre.session', hote: 'pifometre.hote', reg: 'pifometre.reglages', perso: 'pifometre.consignes', photo: 'pifometre.photo', muet: 'pifometre.muet' };
+// Dans Tavlo (voir tavlo.js), la partie et les réglages sont rangés à part : ils ne se mélangent pas à ceux de La Table
+const DANS_TAVLO = window.parent !== window && /[?&]tavlo\b/.test(location.search), RANGE = DANS_TAVLO ? 'pifometre.tavlo.' : 'pifometre.';
+const CLE = { nom: RANGE + 'nom', sess: RANGE + 'session', hote: RANGE + 'hote', reg: RANGE + 'reglages', perso: 'pifometre.consignes', photo: RANGE + 'photo', muet: 'pifometre.muet' };
 const memoire = {};
 const lireCle = k => { try { const v = localStorage.getItem(k); return v == null ? (k in memoire ? memoire[k] : null) : v; } catch (e) { return k in memoire ? memoire[k] : null; } };
 const ecrireCle = (k, v) => { if (v == null) delete memoire[k]; else memoire[k] = v; try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* stockage plein ou interdit : on garde en mémoire */ } };
@@ -894,7 +899,7 @@ const vueItem = (x, avec) => Object.assign({ j: x.j, u: x.u, ty: x.ty }, x.g ? {
 function faireReg() { const r = S.reg; return { manches: r.manches, modes: r.modes, niveau: r.niveau, dessin: r.dessin, texte: r.texte, vote: r.vote, voix: r.voix }; }
 function fairePub() {
   const g = S.g, p = { v: 1, ph: S.phase, h: OL.uid, js: S.js.filter(j => !j.parti).map(j => [j.id, j.nom, j.c, j.pts, j.robot]), reg: faireReg() };
-  pubGens(p); if (S.phase === 'salon') { p.prop = S.perso.filter(x => !x.ok && x.de).map(x => ({ id: x.id, de: x.de, ty: x.ty, ph: x.ph })); p.nperso = S.perso.filter(x => x.ok).length; return p; }
+  pubGens(p); if (S.phase === 'salon') { if (Tavlo.actif && !Tavlo.attend) p.arret = 1; p.prop = S.perso.filter(x => !x.ok && x.de).map(x => ({ id: x.id, de: x.de, ty: x.ty, ph: x.ph })); p.nperso = S.perso.filter(x => x.ok).length; return p; }
   const anc = S.js.filter(j => j.parti).map(j => [j.id, j.nom]); if (anc.length) p.anc = anc;
   const e = g.e, m = g.m; Object.assign(p, { n: g.n, N: g.N, mode: m.mode, e: { k: e.k, t: e.t, t0: e.t0, fin: e.fin }, part: g.part, faits: Object.keys(g.rep), att: attendus() });
   if (e.mot) p.mot = e.mot; if (m.direct) p.direct = 1;
@@ -978,8 +983,8 @@ A.passerHoteOk = async d => {
 async function surHote(h) {
   const avant = OL.hote; OL.hote = h; if (h !== OL.uid) { if (hote()) { S = null; entrer(OL.code, 'invite', OL.envoi); } else if (avant && avant !== h && OL.pub) render(); return; }
   if (hote()) return; const code = OL.code, env = OL.envoi, J0 = OL.joueurs;
-  try { const t = await Net.lirePasse(code); if (!t) return; S = JSON.parse(t); entrer(code, 'hote', env); OL.joueurs = J0; persister(); Net.oublierPasse(code).catch(() => {}); if (env.k && S.g && S.g.e && env.k === S.g.e.k) recevoir(OL.uid, env);
-    ouvrirDial({ titre: 'Tu es l’hôte', vue: () => '<p>La partie tourne maintenant sur ton téléphone : garde cette page ouverte. Le bouton ☰ te permet de passer une étape ou de changer d’hôte.</p>', boutons: [{ t: 'Compris', c: '', a: 'fermerDial' }] }); } catch (e) { toast('Impossible de reprendre la main.'); }
+  try { const t = await Net.lirePasse(code); if (!t) return; S = JSON.parse(t); entrer(code, 'hote', env); OL.joueurs = J0; persister(); Net.oublierPasse(code).catch(() => {}); if (Tavlo.actif) { Tavlo.recu = ''; Tavlo.regler(true); Tavlo.dire({ type: 'tavlo-code', code }); } if (env.k && S.g && S.g.e && env.k === S.g.e.k) recevoir(OL.uid, env);
+    ouvrirDial({ titre: Tavlo.actif ? 'C’est toi le chef' : 'Tu es l’hôte', vue: () => `<p>La partie tourne maintenant sur ton appareil : garde cette page ouverte. Le bouton ☰ te permet de passer une étape ou de ${Tavlo.actif ? 'changer les réglages' : 'changer d’hôte'}.</p>`, boutons: [{ t: 'Compris', c: '', a: 'fermerDial' }] }); } catch (e) { toast('Impossible de reprendre la main.'); }
 }
 
 /* ───────── Consignes proposées par les joueurs, validées par l'hôte ───────── */
@@ -1200,7 +1205,7 @@ const garderSession = () => ecrireCle(CLE.sess, OL.role ? JSON.stringify({ code:
 const persister = () => { if (S && hote()) ecrireCle(CLE.hote, JSON.stringify({ code: OL.code, S })); };
 
 async function avec(f) { if (U.occupe) return; U.occupe = true; U.err = ''; render(); try { if (!window.Net) throw { code: 'network' }; OL.uid = await Net.connecter(CFG()); await f(); } catch (e) { U.err = e && e.dit ? e.dit : messageErreur(e); if (!(e && e.dit)) console.warn('pifometre', e && (e.code || e.message)); } U.occupe = false; render(); }
-const propreNom = t => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 14);
+const propreNom = t => String(t || '').replace(/\s+/g, ' ').trim().slice(0, DANS_TAVLO ? 16 : 14);
 A.creer = () => { const nom = propreNom(U.nom); if (!nom) { U.err = 'Écris ton prénom.'; return render(); } U.nom = nom; ecrireCle(CLE.nom, nom); avec(async () => {
   S = nouvelEtat(OL.uid, nom); OL.joueurs = {}; const code = await Net.creer(JSON.stringify(fairePub())); await Net.rejoindre(code, nom); entrer(code, 'hote'); persister();
 }); };
@@ -1237,7 +1242,7 @@ function ecouter() {
   });
 }
 function quitterEcoute() { if (arretEcoute) arretEcoute(); arretEcoute = null; clearInterval(minuterie); Object.keys(OL).filter(k => k.startsWith('lu')).forEach(k => delete OL[k]); Object.values(OL.photos).forEach(p => URL.revokeObjectURL(p.url)); OL.photos = {}; }
-function partieFinie(mot) { quitterEcoute(); arreterSon(); if (hote()) { S = null; ecrireCle(CLE.hote, null); } Object.assign(OL, { role: null, code: '', pub: null, priv: null, joueurs: {}, envoi: {} }); garderSession(); if (DIAL) A.fermerDial(); A.chatFermer(); U.ecran = 'accueil'; U.err = ''; try { history.replaceState(null, '', location.pathname); } catch (e) { /* page intégrée */ } if (mot) toast(mot); render(); }
+function partieFinie(mot) { quitterEcoute(); arreterSon(); if (hote()) { S = null; ecrireCle(CLE.hote, null); } Object.assign(OL, { role: null, code: '', pub: null, priv: null, joueurs: {}, envoi: {} }); garderSession(); if (DIAL) A.fermerDial(); A.chatFermer(); U.ecran = 'accueil'; U.err = ''; try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* page intégrée */ } if (mot && !Tavlo.actif) toast(mot); render(); }
 
 /* Publier : `pub` pour tous, `priv` pour chacun, seulement ce qui a changé */
 function publierBientot() { if (!publiPrevue) { publiPrevue = true; setTimeout(() => { publiPrevue = false; publier(); }, 40); } }
@@ -1254,7 +1259,7 @@ function envoyer(o) { OL.envoi = Object.assign({}, OL.envoi, o); const t = JSON.
 const repondre = o => envoyer(Object.assign({ v: undefined, j: undefined, f: undefined, k: OL.pub.e.k }, o));
 const maRep = () => (OL.pub && OL.pub.e && OL.envoi.k === OL.pub.e.k ? OL.envoi : null);
 
-function surPub(p) { if (hote()) return; surReclame(p); }
+function surPub(p, avant) { if (Tavlo.actif && avant === 'salon' && p.ph === 'jeu') Tavlo.dire({ type: 'tavlo-partie' }); if (hote()) return; surReclame(p); }
 
 /* L'hôte voit arriver et partir les joueurs */
 function surJoueurs(map) {
@@ -1294,9 +1299,11 @@ const gras = (t, p) => esc(t).replace(`${p} %`, `<strong>${p} %</strong>`);
 const attendue = p => p.att && p.att.includes(OL.uid), present_ = u => { const j = jp(u); return j && (j.robot || !OL.joueurs[u] || OL.joueurs[u].en !== false); };
 
 function vue() {
+  if (Tavlo.actif && U.ecran !== 'jeu') return Tavlo.vueAttente();
   if (U.ecran !== 'jeu') return U.ecran === 'accueil' ? vAccueil() : vEntree();
   const p = OL.pub; if (!p) return { c: 'attente-pub', cls: 'centre', h: '<div class="bloc"><p class="tit">On entre…</p></div>' };
   if (!moi()) return { c: 'verif', cls: 'centre', h: `${haut('Un instant')}<div class="bloc"><p class="tit">On vérifie que c’est toi</p><p>Ta place va t’être rendue dans quelques secondes.</p></div>` };
+  if (Tavlo.regl && hote() && S) return Tavlo.vueReglages(p);
   if (p.ph === 'salon') return vSalon(p);
   const e = p.e, f = { intro: vIntro, creer: vCreer, scene: vScene, devine: vDevine, reveal: vReveal, galerie: vGalerie, finIntrus: vFinIntrus, duel: vDuel, finDuel: vFinDuel, chaine: vChaine, bilan: vBilan, prix: vPrix, podium: vPodium }[e.t];
   if (OL.priv && OL.priv.i && OL.priv.i.p != null) mesChiffres[OL.priv.i.j] = OL.priv.i.p;
@@ -1320,23 +1327,25 @@ A.nomIn = v => { U.nom = v; }; A.codeIn = (v, e) => { U.code = v.toUpperCase().r
 const secs = s => (!s ? 'Libre' : s < 60 ? `${s} s` : s % 60 ? `${Math.floor(s / 60)} min ${s % 60}` : `${s / 60} min`);
 function duree(r, n) { const cr = (r.dessin || 100) * .85, dv = (r.vote || 25) * .55 + 11; return Math.max(5, 5 * Math.round((r.manches * (cr + n * dv + 14) + 90) / 300)); }
 const choix = (k, v, L, f) => `<label class="choix"><span>${f}</span><select data-ch="reg" data-k="${k}">${L.map(x => `<option value="${x}" ${x === v ? 'selected' : ''}>${secs(x)}</option>`).join('')}</select></label>`;
-function vSalon(p) {
-  const h = hote(), r = p.reg, n = p.js.length, url = location.origin + location.pathname + '#' + OL.code;
-  const gens = p.js.map(j => `<div class="gars">${tete(j[0], 'l')}<b>${esc(nomDe(j[0]))}</b>${j[0] === p.h ? `<small>Hôte</small>` : j[4] ? '<small>Robot</small>' : ''}${h && j[0] !== p.h ? `<button class="ote" data-a="oter" data-id="${j[0]}" aria-label="Retirer ${esc(j[1])}">${ico('croix')}</button>` : ''}</div>`).join('');
-  const reglages = h ? `<section class="carte"><h2>La partie</h2><div class="ligne"><span>Manches</span><span class="pas"><button class="rond-btn" data-a="manches" data-d="-1" ${r.manches <= 2 ? 'disabled' : ''} aria-label="Une de moins">${ico('moins')}</button><b>${r.manches}</b><button class="rond-btn" data-a="manches" data-d="1" ${r.manches >= 6 ? 'disabled' : ''} aria-label="Une de plus">${ico('plus')}</button></span></div><p class="petit">Environ ${duree(r, n)} minutes à ${n}. La dernière manche est toujours le mélange final.${n >= 9 && r.manches > 3 ? ' Vous êtes nombreux : 3 manches suffisent.' : ''}</p>
+const hReglages = (r, n, props, nperso, plus) => `<section class="carte"><h2>La partie</h2><div class="ligne"><span>Manches</span><span class="pas"><button class="rond-btn" data-a="manches" data-d="-1" ${r.manches <= 2 ? 'disabled' : ''} aria-label="Une de moins">${ico('moins')}</button><b>${r.manches}</b><button class="rond-btn" data-a="manches" data-d="1" ${r.manches >= 6 ? 'disabled' : ''} aria-label="Une de plus">${ico('plus')}</button></span></div><p class="petit">Environ ${duree(r, n)} minutes à ${n}. La dernière manche est toujours le mélange final.${n >= 9 && r.manches > 3 ? ' Vous êtes nombreux : 3 manches suffisent.' : ''}</p>
       <h3>Modes</h3><div class="modes">${CHOIX_MODES.map(m => `<button data-a="mode" data-m="${m}" aria-pressed="${r.modes.includes(m)}" class="${r.modes.includes(m) ? 'on' : ''}"><b>${MODES[m].nom}</b><span>${n < MODES[m].min ? `Dès ${MODES[m].min} joueurs` : MODES[m].d}</span></button>`).join('')}</div>
       <h3>Consignes</h3><div class="puces"><button class="puce ${r.niveau === 'p' ? 'on' : ''}" data-a="niveau" data-n="p" aria-pressed="${r.niveau === 'p'}">Tout public</button><button class="puce ${r.niveau === 'a' ? 'on' : ''}" data-a="niveau" data-n="a" aria-pressed="${r.niveau === 'a'}">Entre amis</button></div>
-      ${(p.prop || []).map(x => `<div class="ligne prop"><span><small>${esc(x.de)} propose</small>${colle(phrase({ ty: x.ty === 'imite' ? 'voix' : x.ty, g: x.ty === 'imite' ? 'imite' : '', ph: x.ph, p: 60 }, '(prénom)', true))}</span><button class="rond-btn oui" data-a="propJuge" data-id="${x.id}" data-ok="1" aria-label="Accepter">${ico('ok')}</button><button class="rond-btn" data-a="propJuge" data-id="${x.id}" data-ok="0" aria-label="Refuser">${ico('croix')}</button></div>`).join('')}
-      <div class="deux"><button class="btn s mini" data-a="proposer">Ajouter la vôtre</button>${p.nperso ? `<button class="btn s mini" data-a="voirPerso">Voir vos ${p.nperso}</button>` : ''}</div>
+      ${props.map(x => `<div class="ligne prop"><span><small>${esc(x.de)} propose</small>${colle(phrase({ ty: x.ty === 'imite' ? 'voix' : x.ty, g: x.ty === 'imite' ? 'imite' : '', ph: x.ph, p: 60 }, '(prénom)', true))}</span><button class="rond-btn oui" data-a="propJuge" data-id="${x.id}" data-ok="1" aria-label="Accepter">${ico('ok')}</button><button class="rond-btn" data-a="propJuge" data-id="${x.id}" data-ok="0" aria-label="Refuser">${ico('croix')}</button></div>`).join('')}
+      <div class="deux"><button class="btn s mini" data-a="proposer">Ajouter la vôtre</button>${nperso ? `<button class="btn s mini" data-a="voirPerso">Voir vos ${nperso}</button>` : ''}</div>
       <h3>Temps</h3><div class="temps">${choix('dessin', r.dessin, TEMPS.dessin, 'Dessiner')}${choix('texte', r.texte, TEMPS.texte, 'Écrire, parler')}${choix('vote', r.vote, TEMPS.vote, 'Deviner')}</div><p class="petit">Quand tout le monde a fini, on avance sans attendre. En temps libre, on attend tout le monde.</p>
-      <h3>Voix</h3><div class="puces"><button class="puce ${r.voix === 'enr' ? 'on' : ''}" data-a="regVoix" data-v="enr" aria-pressed="${r.voix === 'enr'}">Enregistrée</button><button class="puce ${r.voix === 'direct' ? 'on' : ''}" data-a="regVoix" data-v="direct" aria-pressed="${r.voix === 'direct'}">En direct</button></div><p class="petit">${r.voix === 'enr' ? 'Tout le monde s’enregistre en même temps. En appel sur le même téléphone, le micro peut être bloqué : choisis alors « En direct ».' : 'Chacun son tour, à voix haute ou dans l’appel. Six personnes au plus par manche.'}</p></section>`
+      <h3>Voix</h3><div class="puces"><button class="puce ${r.voix === 'enr' ? 'on' : ''}" data-a="regVoix" data-v="enr" aria-pressed="${r.voix === 'enr'}">Enregistrée</button><button class="puce ${r.voix === 'direct' ? 'on' : ''}" data-a="regVoix" data-v="direct" aria-pressed="${r.voix === 'direct'}">En direct</button></div><p class="petit">${r.voix === 'enr' ? 'Tout le monde s’enregistre en même temps. En appel sur le même téléphone, le micro peut être bloqué : choisis alors « En direct ».' : 'Chacun son tour, à voix haute ou dans l’appel. Six personnes au plus par manche.'}</p>${plus || ''}</section>`;
+function vSalon(p) {
+  if (Tavlo.actif) return Tavlo.vueSalon(p);
+  const h = hote(), r = p.reg, n = p.js.length, url = location.origin + location.pathname + '#' + OL.code;
+  const gens = p.js.map(j => `<div class="gars">${tete(j[0], 'l')}<b>${esc(nomDe(j[0]))}</b>${j[0] === p.h ? `<small>Hôte</small>` : j[4] ? '<small>Robot</small>' : ''}${h && j[0] !== p.h ? `<button class="ote" data-a="oter" data-id="${j[0]}" aria-label="Retirer ${esc(j[1])}">${ico('croix')}</button>` : ''}</div>`).join('');
+  const reglages = h ? hReglages(r, n, p.prop || [], p.nperso)
     : `<section class="carte"><h2>La partie</h2><p>${r.manches} manches, environ ${duree(r, n)} minutes. ${r.niveau === 'a' ? 'Consignes entre amis.' : 'Consignes tout public.'}</p><div class="puces fixes">${r.modes.map(m => `<span class="puce on">${MODES[m].nom}</span>`).join('')}</div><button class="btn s mini" data-a="proposer">Proposer une consigne</button></section>`;
   return { c: 'salon' + (h ? 'H' : ''), cls: 'salon', h: `${haut('Le salon')}<div class="cols"><section class="carte invite"><h2 class="code">${esc(OL.code)}</h2>${case_('part')}</section>${case_('gens')}${case_('reg')}</div>${case_('bas', 'bas')}`,
     s: { part: `<button class="btn" data-a="partager">${ico('partage')}Inviter</button><button class="lien" data-a="qr">QR code</button>`,
       gens: `<section class="carte"><h2>${plur(n, 'joueur', 'joueurs')}</h2><div class="gens">${gens}${h && n < MAX ? `<button class="gars robot" data-a="robot"><span class="tete l">${ico('robot')}</span><b>Robot</b><small>Ajouter</small></button>` : ''}</div>${maPhotoUrl() ? '' : `<button class="lien" data-a="photo">Ajouter ma photo</button>`}</section>`,
       reg: reglages, bas: h ? `<button class="btn" data-a="lancer" ${n < 3 ? 'disabled' : ''}>${n < 3 ? `Il manque ${plur(3 - n, 'joueur', 'joueurs')}` : 'Commencer'}</button>` : `<p>${esc(vraiNom(p.h))} prépare la partie.</p>` } };
 }
-const regler = f => { if (!hote() || S.phase !== 'salon') return; f(S.reg); ecrireCle(CLE.reg, JSON.stringify(S.reg)); publierBientot(); persister(); };
+const regler = f => { if (!hote() || (S.phase !== 'salon' && !Tavlo.actif)) return; f(S.reg); Tavlo.partager(); ecrireCle(CLE.reg, JSON.stringify(S.reg)); publierBientot(); persister(); };
 A.manches = d => regler(r => { r.manches = Math.max(2, Math.min(6, r.manches + +d.d)); });
 A.mode = d => regler(r => { if (r.modes.includes(d.m)) { if (r.modes.length > 1) r.modes = r.modes.filter(m => m !== d.m); else toast('Garde au moins un mode.'); } else r.modes = CHOIX_MODES.filter(m => m === d.m || r.modes.includes(m)); });
 A.niveau = d => regler(r => { r.niveau = d.n; }); A.regVoix = d => regler(r => { r.voix = d.v; }); A.reg = (d, e) => regler(r => { r[d.k] = +e.value; });
@@ -1346,11 +1355,11 @@ A.lancer = () => { if (S.js.filter(j => !j.parti).length >= 3) lancerPartie(); }
 A.partager = async () => { const url = location.origin + location.pathname + '#' + OL.code; try { if (navigator.share) await navigator.share({ title: 'Pifomètre', text: `Rejoins ma partie de Pifomètre, code ${OL.code}`, url }); else { await navigator.clipboard.writeText(url); toast('Lien copié.'); } } catch (e) { if (e && e.name !== 'AbortError') ouvrirDial({ titre: 'Le lien', vue: () => `<p class="url">${esc(url)}</p>` }); } };
 A.qr = () => ouvrirDial({ titre: `Code ${OL.code}`, vue: () => `<div class="qr">${Net.qr(location.origin + location.pathname + '#' + OL.code)}</div>` });
 A.regles = () => ouvrirDial({ titre: 'Comment on joue', vue: () => `<p>Tu reçois une consigne avec un pourcentage secret, par exemple « Dessine un chat fâché à 60 % ». Tu dessines, tu écris ou tu parles. Ensuite, on passe les réponses une par une, et les autres devinent ton chiffre.</p><p>Plus on est proche, plus on marque : 100 points pile dessus, 80 à dix près. Tu marques aussi quand les autres devinent bien ton chiffre.</p><dl>${CHOIX_MODES.concat('finale').map(m => `<dt>${MODES[m].nom}</dt><dd>${MODES[m].r}</dd>`).join('')}</dl><p>À la fin, on vote pour la meilleure réponse de chaque sorte. Chaque prix vaut 100 points.</p>` });
-A.menu = () => ouvrirDial({ titre: 'Menu', boutons: [{ t: 'Fermer', a: 'fermerDial' }], vue: () => { const h = hote(), n = nonLus(), j = OL.pub && OL.pub.ph === 'jeu';
+A.menu = () => ouvrirDial({ titre: 'Menu', boutons: [{ t: 'Fermer', a: 'fermerDial' }], vue: () => { if (Tavlo.actif) return Tavlo.menu(); const h = hote(), n = nonLus(), j = OL.pub && OL.pub.ph === 'jeu';
   return `<div class="liste">${h && j && !['podium'].includes(OL.pub.e.t) ? `<button class="btn" data-a="passer">Passer cette étape</button>` : ''}<button class="btn s" data-a="menuChat">Discussion${n ? ` (${n})` : ''}</button><button class="btn s" data-a="regles">Comment on joue</button><button class="btn s" data-a="photo">Ma photo</button>${OL.pub && OL.pub.ph !== 'salon' ? '<button class="btn s" data-a="proposer">Proposer une consigne</button>' : ''}<button class="btn s" data-a="muet" aria-pressed="${muet()}">${muet() ? 'Remettre le son des voix' : 'Couper le son des voix ici'}</button>${h ? `<button class="btn s" data-a="passerHote">Changer d’hôte</button>${j ? '<button class="btn s" data-a="retourSalon">Revenir au salon</button><button class="btn s" data-a="retirerQui">Retirer quelqu’un</button>' : ''}` : ''}<button class="btn rouge" data-a="quitter">${h ? 'Fermer la partie' : 'Quitter la partie'}</button></div>`; } });
 A.menuChat = () => { A.fermerDial(); A.chat(); };
 A.passer = () => { A.fermerDial(); if (S && S.g && S.g.e && S.g.e.t !== 'podium') suite(); };
-A.retourSalon = () => ouvrirDial({ titre: 'Revenir au salon ?', vue: () => '<p>La partie en cours s’arrête et les points sont perdus.</p>', boutons: [{ t: 'Oui, revenir', c: 'rouge', a: 'rejouer' }, { t: 'Continuer', a: 'fermerDial' }] });
+A.retourSalon = () => ouvrirDial({ titre: Tavlo.actif ? 'Arrêter la partie ?' : 'Revenir au salon ?', vue: () => '<p>La partie en cours s’arrête et les points sont perdus.</p>', boutons: [{ t: Tavlo.actif ? 'Oui, arrêter' : 'Oui, revenir', c: 'rouge', a: 'rejouer', d: { stop: 1 } }, { t: 'Continuer', a: 'fermerDial' }] });
 A.retirerQui = () => ouvrirDial({ titre: 'Retirer quelqu’un', vue: () => `<div class="liste">${S.js.filter(j => !j.parti && j.id !== OL.uid).map(j => `<button class="btn s" data-a="oterDial" data-id="${j.id}">${esc(j.nom)}</button>`).join('')}</div>` });
 A.oterDial = d => { A.fermerDial(); A.oter(d); };
 A.rejouer = () => { if (!hote()) return; if (DIAL) A.fermerDial(); S.phase = 'salon'; S.g = null; S.js = S.js.filter(j => !j.parti); publierBientot(); persister(); };
@@ -1495,7 +1504,7 @@ function vPodium(p, e) {
   const L = [...p.js].sort((a, b) => b[3] - a[3]), rg = i => L.findIndex(j => j[3] === L[i][3]) + 1, P = [1, 0, 2].filter(i => L[i]);
   return { c: 'pod-' + e.k, cls: 'jeu podium', barre: true, h: `${haut('Le podium')}<div class="marches">${P.map(i => `<div class="m${i}">${i ? '' : `<span class="cour">${ico('couronne')}</span>`}${tete(L[i][0], 'l')}<b>${esc(nomDe(L[i][0]))}</b><div><strong>${rg(i)}</strong><span>${L[i][3]}</span></div></div>`).join('')}</div>${L.length > 3 ? `<ol class="cl court" start="4">${L.slice(3).map((j, i) => `<li class="${j[0] === OL.uid ? 'moi' : ''}" style="--i:0;--w:0%"><i>${rg(i + 3)}</i>${tete(j[0], 's')}<b>${esc(nomDe(j[0]))}</b><small></small><em>${j[3]}</em></li>`).join('')}</ol>` : ''}
     ${p.prix.filter(c => c.g.length).length ? `<h2>Les prix</h2>${case_('prix', 'vigs')}` : ''}${p.titres.length ? `<h2>Les titres</h2><ul class="titres">${p.titres.map(t => `<li>${tete(t.u, 'm')}<div><b>${esc(t.nom)}</b><span>${esc(nomDe(t.u))}</span><small>${esc(t.d)}</small></div></li>`).join('')}</ul>` : ''}${case_('bt', 'pile')}`,
-    s: { prix: p.prix.flatMap(c => c.g.map(x => `<div class="avec-son"><button class="vig on" data-a="voirO" data-j="${x.j}"><span class="mini-ecran">${hOeuvre(x, true).replace(/<button[\s\S]*?<\/button>/, '')}</span><b>${esc(c.nom)}</b><small>${esc(vraiNom(x.u))}, ${plur(c.n, 'vote', 'votes')}</small></button>${sonVig(x)}</div>`)).join(''), bt: `${hote() ? '<button class="btn" data-a="rejouer">Rejouer</button>' : `<p class="mot">${esc(vraiNom(p.h))} peut relancer une partie.</p>`}${p.L.some(x => x.ty !== 'nous' && !x.direct) ? '<button class="btn s" data-a="galerie">Voir la galerie</button>' : ''}` }, m: () => { confettis(); } };
+    s: { prix: p.prix.flatMap(c => c.g.map(x => `<div class="avec-son"><button class="vig on" data-a="voirO" data-j="${x.j}"><span class="mini-ecran">${hOeuvre(x, true).replace(/<button[\s\S]*?<\/button>/, '')}</span><b>${esc(c.nom)}</b><small>${esc(vraiNom(x.u))}, ${plur(c.n, 'vote', 'votes')}</small></button>${sonVig(x)}</div>`)).join(''), bt: `${hote() ? (Tavlo.actif ? Tavlo.basHote() : '<button class="btn" data-a="rejouer">Rejouer</button>') : `<p class="mot">${esc(vraiNom(p.h))} peut relancer une partie.</p>`}${p.L.some(x => x.ty !== 'nous' && !x.direct) ? '<button class="btn s" data-a="galerie">Voir la galerie</button>' : ''}` }, m: () => { confettis(); } };
 }
 function confettis() { if (reduit()) return; const z = $('#vol'); for (let i = 0; i < 46; i++) { const x = document.createElement('i'); x.className = 'conf'; x.style.cssText = `left:${alea(100)}%;background:${parmi([O, K, Y, M, W])};--d:${2400 + alea(2600)}ms;--l:${alea(900)}ms;--r:${alea(900) - 450}deg;--dx:${alea(120) - 60}px;border-radius:${alea(2) ? '50%' : '2px'}`; z.appendChild(x); setTimeout(() => x.remove(), 6200); } }
 A.galerie = () => ouvrirDial({ titre: 'La galerie', vue: () => `<p class="petit">Touche une réponse pour la voir en grand et l’enregistrer.</p><div class="vigs">${OL.pub.L.filter(x => x.ty !== 'nous' && !x.direct).map(x => `<button class="vig" data-a="voirO" data-j="${x.j}"><span class="mini-ecran">${hOeuvre(x, true).replace(/<button[\s\S]*?<\/button>/, '')}</span><b>${esc(vraiNom(x.u))}</b><small>${colle(dire(x))}</small></button>`).join('')}</div>` });
@@ -1510,9 +1519,153 @@ A.enregistrerO = async d => {
   cv.toBlob(async b => { const nom = `pifometre-${norm(vraiNom(x.u)).replace(/[^a-z0-9]+/g, '-') || 'dessin'}.png`, f = new File([b], nom, { type: 'image/png' }); try { if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [f] })) return void await navigator.share({ files: [f] }); } catch (e) { if (e && e.name === 'AbortError') return; } const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); }, 'image/png');
 };
 
+
+/* ═════════ Dans Tavlo ═════════
+   Tavlo ouvre ce jeu dans un cadre, à l'adresse « ?tavlo ». C'est lui qui connaît les joueurs, le chef et les
+   réglages : ici, plus de prénom à taper, de code à recopier ni de salon à remplir. Même langage que le Loup-Garou.
+   Tavlo → jeu  { type: 'tavlo', nom, photo, chef, chefNom, hote, hoteNom, lancer, code, options, joueurs }, puis 'tavlo-fin' quand le chef arrête tout
+                hote : cet appareil fait tourner la partie. lancer : numéro du dernier « Commencer » touché au salon.
+   jeu → Tavlo  'tavlo-pret', 'tavlo-code' (la partie est ouverte), 'tavlo-reglages' (changés en jeu),
+                'tavlo-partie' (une partie commence), 'tavlo-salon' (revenir au salon)
+   Hors de Tavlo, rien de tout ça ne sert. */
+const ORIGINES_TAVLO = /^(https:\/\/([a-z0-9-]+\.)*jouonsca\.workers\.dev|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
+const ATTENTE_MAX = 15000; // au-delà, on part sans ceux qui n'arrivent pas
+const ROBOTS_TAVLO = [0, 4, 6, 8, 10];
+const MINJ = 3;
+const Tavlo = {
+  actif: DANS_TAVLO, ici: null, origine: '', robots: 0, attend: 0, blocage: '', recu: '', local: 0, enCours: false, sansChef: 0, minuterie: null, regl: false,
+
+  demarrer() {
+    addEventListener('message', e => {
+      if (e.source !== window.parent || !ORIGINES_TAVLO.test(e.origin) || !e.data) return;
+      if (e.data.type === 'tavlo-fin') { this.ici = null; if (hote()) this.fermer(); return; } // arrêtée au salon : on efface la partie du serveur
+      if (e.data.type !== 'tavlo') return;
+      this.origine = e.origin; this.ici = e.data;
+      if (typeof e.data.photo === 'string' && PHOTO_OK.test(e.data.photo) && e.data.photo !== maPhoto()) { ecrireCle(CLE.photo, e.data.photo); envoyerPhoto(); }
+      this.regler(); this.suivre(); render();
+    });
+    const bonjour = () => { if (this.ici) return; try { window.parent.postMessage({ type: 'tavlo-pret', v: 1 }, '*'); } catch (e) { /* fermé */ } setTimeout(bonjour, 1500); }; // « * » : ce message ne contient rien
+    bonjour(); setInterval(() => this.suivre(), 4000); // réessaie tout seul après une coupure
+  },
+  dire(o) { if (this.origine) window.parent.postMessage(o, this.origine); },
+
+  /* ───────── Être au bon endroit : ouvrir la partie, la rejoindre, ou passer la main ───────── */
+  async suivre() {
+    if (!this.ici || this.enCours || U.occupe) return; this.enCours = true;
+    try { await this.pas(this.ici); } catch (e) { console.warn('tavlo', e && (e.code || e.message)); } this.enCours = false;
+  },
+  async pas(d) {
+    const nom = propreNom(d.nom), sess = !OL.role && lireJson(CLE.sess, null); U.nom = nom;
+    if (d.hote) {
+      const g = sess && sess.role === 'hote' && lireJson(CLE.hote, null);
+      if (g && g.code === sess.code && (d.code === sess.code || (!d.code && g.S.lance === d.lancer))) {
+        await avec(() => reprise(sess)); if (!hote() && lireJson(CLE.sess, null)) return; // pas de réseau : on réessaie dans un instant
+      }
+      if (hote() && !d.code && d.lancer > (S.lance || 0) && S.lance) this.fermer(); // arrêtée puis relancée : autre partie
+      if (OL.role === 'invite') { if (d.code === OL.code) return; this.partirDIci(); }
+      if (!hote()) {
+        await avec(async () => { S = nouvelEtat(OL.uid, nom); S.lance = 0; this.regler(true); OL.joueurs = {}; const code = await Net.creer(JSON.stringify(fairePub())); await Net.rejoindre(code, nom); entrer(code, 'hote'); persister(); });
+        if (!hote()) { S = null; return; }
+      }
+      if (d.code !== OL.code) this.dire({ type: 'tavlo-code', code: OL.code });
+      if (d.lancer > (S.lance || 0)) { S.lance = d.lancer; persister(); this.rassembler(); }
+      return this.passer(d);
+    }
+    if (hote()) {
+      if (d.chef) return this.dire({ type: 'tavlo-code', code: OL.code }); // on vient de recevoir la main
+      if (!d.code || d.code === OL.code) return;
+      this.fermer(); // la partie a repris sur l'appareil de quelqu'un d'autre
+    }
+    if (!d.code || (OL.role && OL.code === d.code)) return;
+    if (OL.role) this.partirDIci();
+    U.code = d.code; await avec(async () => {
+      if (sess && sess.role === 'invite' && sess.code === d.code) { const i = await Net.lire(d.code); if (i.hote && i.hote !== OL.uid && i.joueurs[OL.uid]) return entrer(d.code, 'invite', sess.envoi); } // même appareil : ma réponse en cours est gardée
+      return rejoindre(d.code, nom, true);
+    });
+  },
+  partirDIci() { const c = OL.code; partieFinie(''); Net.quitter(c).catch(() => {}); },
+  fermer() { const c = OL.code; this.attend = 0; this.regl = false; clearInterval(this.minuterie); partieFinie(''); Net.fermer(c).catch(() => {}); },
+  // Le chef de Tavlo a changé : son appareil prend la partie, points compris
+  passer(d) {
+    if (d.chef || !d.chefNom) { this.sansChef = 0; return; }
+    if (!this.sansChef) this.sansChef = Date.now();
+    if (Date.now() - this.sansChef < 3500 || this.attend) return;
+    const j = S.js.find(x => x.id !== OL.uid && !x.robot && norm(x.nom) === norm(propreNom(d.chefNom))); if (!j || !this.la(j)) return;
+    this.sansChef = 0; this.regl = false; return A.passerHoteOk({ id: j.id });
+  },
+
+  /* ───────── Lancer : on attend que tout le monde soit là, puis la partie commence ───────── */
+  la: j => !!j && !j.parti && !!OL.joueurs[j.id] && OL.joueurs[j.id].en !== false,
+  attendus() { const d = this.ici || {}; return (d.joueurs || []).map(propreNom).filter(n => norm(n) !== norm(propreNom(d.nom))); },
+  present(n) { return S.js.some(j => !j.robot && norm(j.nom) === norm(n) && this.la(j)); },
+  rassembler() {
+    clearInterval(this.minuterie); this.attend = Date.now(); this.blocage = ''; this.regl = false; if (DIAL) A.fermerDial();
+    S.phase = 'salon'; S.g = null; S.js = S.js.filter(j => !j.parti && !j.robot); publierBientot(); persister();
+    this.minuterie = setInterval(() => this.verifier(), 300); this.verifier();
+  },
+  verifier() {
+    if (!hote() || !this.attend) return clearInterval(this.minuterie);
+    if (this.attendus().every(n => this.present(n)) || Date.now() - this.attend > ATTENTE_MAX) this.partir();
+  },
+  partir() {
+    clearInterval(this.minuterie); this.attend = 0;
+    S.js.filter(j => j.id !== OL.uid && !this.la(j)).forEach(j => { Net.retirer(OL.code, j.id).catch(() => {}); delete OL.joueurs[j.id]; }); // s'ils reviennent, ils reprennent en cours de route
+    S.js = S.js.filter(j => j.id === OL.uid || OL.joueurs[j.id]);
+    while (S.js.length < Math.min(this.robots, MAX)) A.robot();
+    this.blocage = S.js.length < MINJ ? `Il manque ${plur(MINJ - S.js.length, 'joueur', 'joueurs')}. Invite quelqu’un, ou ajoute des robots dans les réglages.` : '';
+    if (this.blocage) { S.js = S.js.filter(j => !j.robot); publierBientot(); persister(); return render(); }
+    lancerPartie();
+  },
+
+  /* ───────── Les réglages : les mêmes au salon et dans le jeu ───────── */
+  regler(force) {
+    const d = this.ici, o = d && d.options; if (!o || typeof o !== 'object') return; const t = JSON.stringify(o); if (!force && t === this.recu) return;
+    if (!force && Date.now() - this.local < 1200) { clearTimeout(this.plusTard); this.plusTard = setTimeout(() => this.regler(), 1300); return; } // on vient d'y toucher ici
+    const D = reglagesDefaut(), un = (v, L, x) => (L.includes(v) ? v : x), M = CHOIX_MODES.filter(m => Array.isArray(o.epreuves) && o.epreuves.includes(m)); this.robots = un(o.robots, ROBOTS_TAVLO, 0);
+    if (S) { this.recu = t; S.reg = { manches: un(o.manches, [2, 3, 4, 5, 6], D.manches), modes: M.length ? M : D.modes, niveau: un(o.niveau, ['p', 'a'], D.niveau), dessin: un(o.dessin, TEMPS.dessin, D.dessin), texte: un(o.texte, TEMPS.texte, D.texte), vote: un(o.vote, TEMPS.vote, D.vote), voix: un(o.voix, ['enr', 'direct'], D.voix) }; if (hote()) { publierBientot(); persister(); } }
+  },
+  options() { const r = S.reg; return { manches: r.manches, epreuves: [...r.modes], niveau: r.niveau, dessin: r.dessin, texte: r.texte, vote: r.vote, voix: r.voix, robots: this.robots }; },
+  // Appelé après chaque réglage changé dans le jeu : le salon de Tavlo suit
+  partager() { if (!this.actif || !hote()) return; this.local = Date.now(); clearTimeout(this.envoi); this.envoi = setTimeout(() => { if (S) { this.dire({ type: 'tavlo-reglages', options: this.options() }); } }, 250); },
+
+  /* ───────── Écrans ───────── */
+  chef() { return (this.ici && (this.ici.hoteNom || this.ici.chefNom)) || 'L’hôte'; },
+  vueAttente() {
+    const d = this.ici;
+    return { c: 'tavlo-attente', cls: 'accueil tavlo', h: `<div class="logo">${teleSvg(68)}<h1>Pifomètre</h1></div>${case_('mot', 'sous')}`, s: { mot: esc(U.err ? `${U.err} On réessaie tout seul.` : !d || d.hote ? 'La partie se prépare…' : `${this.chef()} prépare la partie…`) } };
+  },
+  // Entre deux parties : qui est là, puis « Rejouer » et « Réglages » pour l'hôte
+  vueSalon(p) {
+    const h = hote(), L = h ? this.attendus() : [], la = L.filter(n => this.present(n)).length;
+    const [t, s] = h ? (this.attend ? ['Tout le monde arrive', L.length ? `${la} sur ${L.length} ${la > 1 ? 'sont là' : 'est là'}. La partie commence toute seule.` : 'La partie commence.'] : this.blocage ? ['Pas encore prêt', this.blocage] : ['Partie arrêtée', 'Relance quand tu veux, tout le monde est encore là.'])
+      : p.arret ? ['Partie arrêtée', `${vraiNom(p.h)} peut la relancer.`] : ['Tout le monde arrive', 'La partie commence dans un instant.'];
+    return { c: 'tavlo-salon', cls: 'jeu tavlo', barre: true, h: `${haut('Pifomètre')}<div class="bloc">${case_('t', 'tit grand')}${case_('s', 'mot')}</div>${case_('g')}${case_('b', 'pile')}`,
+      s: { t: esc(t), s: esc(s), g: `<div class="gens">${p.js.map(j => `<div class="gars">${tete(j[0], 'l')}<b>${esc(nomDe(j[0]))}</b></div>`).join('')}</div>`, b: !h ? '' : this.attend ? '<button class="btn s" data-a="tavloSansAttendre">Commencer sans attendre</button>' : this.basHote() } };
+  },
+  basHote: () => '<button class="btn" data-a="rejouer">Rejouer</button><button class="btn s" data-a="tavloReglages">Réglages</button>',
+  // Les réglages par-dessus le podium ou la partie : les autres ne voient rien bouger
+  vueReglages(p) {
+    const enJeu = S.phase === 'jeu' && S.g.e.t !== 'podium', n = Math.max(S.js.filter(j => !j.parti && !j.robot).length, this.robots);
+    return { c: 'tavlo-reglages', cls: 'salon tavlo', h: `<header class="haut"><span class="ou">Réglages</span><button class="rond-btn" data-a="tavloFermer" aria-label="Fermer les réglages">${ico('croix')}</button></header>${enJeu ? '<p class="note">La partie continue. Le nombre de manches et les robots changeront à la prochaine partie, le reste dès la prochaine manche.</p>' : ''}<div class="cols une">${case_('reg')}</div>${case_('bas', 'bas')}`,
+      s: { reg: hReglages(p.reg, Math.max(n, MINJ), S.perso.filter(x => !x.ok && x.de), S.perso.filter(x => x.ok).length, `<h3>Robots</h3><div class="puces">${ROBOTS_TAVLO.map(k => `<button class="puce ${this.robots === k ? 'on' : ''}" data-a="tavloRobots" data-n="${k}" aria-pressed="${this.robots === k}">${k ? `Jusqu’à ${k}` : 'Aucun'}</button>`).join('')}</div><p class="petit">Ils complètent la table quand vous êtes peu.</p>`),
+        bas: enJeu ? '<button class="btn" data-a="tavloFermer">Revenir à la partie</button>' : '<button class="btn" data-a="rejouer">Rejouer avec ces réglages</button>' } };
+  },
+  menu() {
+    const h = hote(), n = nonLus(), j = OL.pub && OL.pub.ph === 'jeu', fini = j && OL.pub.e.t === 'podium', b = (a, t, c = 's') => `<button class="btn ${c}" data-a="${a}">${t}</button>`;
+    return `<div class="liste">${h && j && !fini ? b('passer', 'Passer cette étape', '') : ''}${h ? b('tavloReglages', 'Réglages') : ''}${b('menuChat', `Discussion${n ? ` (${n})` : ''}`)}${b('regles', 'Comment on joue')}${OL.pub && OL.pub.ph !== 'salon' ? b('proposer', 'Proposer une consigne') : ''}<button class="btn s" data-a="muet" aria-pressed="${muet()}">${muet() ? 'Remettre le son des voix' : 'Couper le son des voix ici'}</button>${h && j && !fini ? b('retirerQui', 'Retirer quelqu’un') + b('retourSalon', 'Arrêter la partie') : ''}${b('tavloSalon', 'Revenir au salon Tavlo')}</div>`;
+  },
+};
+A.tavloReglages = () => { if (!hote()) return; if (DIAL) A.fermerDial(); Tavlo.regl = true; render(); };
+A.tavloFermer = () => { Tavlo.regl = false; render(); };
+A.tavloSansAttendre = () => { if (hote() && Tavlo.attend) Tavlo.partir(); };
+A.tavloRobots = d => { Tavlo.robots = +d.n; Tavlo.partager(); render(); };
+A.tavloSalon = () => { if (DIAL) A.fermerDial(); Tavlo.dire({ type: 'tavlo-salon' }); };
+if (Tavlo.actif) { const arreter = A.rejouer; A.rejouer = d => { if (!hote()) return; if (d && d.stop) { Tavlo.blocage = ''; return arreter(); } Tavlo.rassembler(); }; }
+
 /* ═════════ Démarrage ═════════ */
 $('#barre').innerHTML = REAC.map((e, i) => `<button data-a="reagir" data-e="${i}" aria-label="Réagir avec ${e}">${e}</button>`).join('');
 (() => {
+  if (Tavlo.actif) { render(); return Tavlo.demarrer(); }
   const h = location.hash.replace('#', '').toUpperCase().replace(/[^A-Z]/g, ''), s = lireJson(CLE.sess, null), frais = s && s.code && Date.now() - s.t < 12 * 36e5;
   if (h.length === 6) { U.code = h; if (frais && s.code === h) { render(); A.reprendre(); return; } U.ecran = 'code'; }
   render();

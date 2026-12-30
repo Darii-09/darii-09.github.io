@@ -6,7 +6,9 @@ const plur = (n, un, des) => `${n} ${n > 1 ? des : un}`;
 const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const et = L => (L.length < 2 ? L.join('') : L.slice(0, -1).join(', ') + ' et ' + L[L.length - 1]);
 const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-const CLE = { nom: 'pifometre.nom', sess: 'pifometre.session', hote: 'pifometre.hote', reg: 'pifometre.reglages', perso: 'pifometre.consignes', photo: 'pifometre.photo', muet: 'pifometre.muet' };
+// Dans Tavlo (voir tavlo.js), la partie et les réglages sont rangés à part : ils ne se mélangent pas à ceux de La Table
+const DANS_TAVLO = window.parent !== window && /[?&]tavlo\b/.test(location.search), RANGE = DANS_TAVLO ? 'pifometre.tavlo.' : 'pifometre.';
+const CLE = { nom: RANGE + 'nom', sess: RANGE + 'session', hote: RANGE + 'hote', reg: RANGE + 'reglages', perso: 'pifometre.consignes', photo: RANGE + 'photo', muet: 'pifometre.muet' };
 const memoire = {};
 const lireCle = k => { try { const v = localStorage.getItem(k); return v == null ? (k in memoire ? memoire[k] : null) : v; } catch (e) { return k in memoire ? memoire[k] : null; } };
 const ecrireCle = (k, v) => { if (v == null) delete memoire[k]; else memoire[k] = v; try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* stockage plein ou interdit : on garde en mémoire */ } };

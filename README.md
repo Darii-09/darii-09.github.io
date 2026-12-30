@@ -22,4 +22,6 @@ Icônes : [game-icons.net](https://game-icons.net) (Lorc, Delapouite et contribu
 
 Chacun reçoit une consigne et un pourcentage secret, puis les autres devinent son chiffre. Le téléphone de l'hôte fait tourner la partie (`sources/moteur.js`) et ne publie jamais un chiffre avant le reveal. Les consignes sont dans `sources/consignes.js` : une par ligne, « # » se remplace par le pourcentage. Les dessins (`sources/dessin.js`) voyagent en traits et les voix (`sources/voix.js`) en son compressé ; tout est effacé quand l'hôte ferme la partie.
 
+Dans Tavlo (`?tavlo`), `sources/tavlo.js` reçoit le prénom, le chef et les réglages : la partie s'ouvre et se rejoint toute seule, sans code.
+
 Pour modifier le jeu : `cd pifometre/sources && npm install && npm run build`.

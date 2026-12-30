@@ -293,7 +293,7 @@ const vueItem = (x, avec) => Object.assign({ j: x.j, u: x.u, ty: x.ty }, x.g ? {
 function faireReg() { const r = S.reg; return { manches: r.manches, modes: r.modes, niveau: r.niveau, dessin: r.dessin, texte: r.texte, vote: r.vote, voix: r.voix }; }
 function fairePub() {
   const g = S.g, p = { v: 1, ph: S.phase, h: OL.uid, js: S.js.filter(j => !j.parti).map(j => [j.id, j.nom, j.c, j.pts, j.robot]), reg: faireReg() };
-  pubGens(p); if (S.phase === 'salon') { p.prop = S.perso.filter(x => !x.ok && x.de).map(x => ({ id: x.id, de: x.de, ty: x.ty, ph: x.ph })); p.nperso = S.perso.filter(x => x.ok).length; return p; }
+  pubGens(p); if (S.phase === 'salon') { if (Tavlo.actif && !Tavlo.attend) p.arret = 1; p.prop = S.perso.filter(x => !x.ok && x.de).map(x => ({ id: x.id, de: x.de, ty: x.ty, ph: x.ph })); p.nperso = S.perso.filter(x => x.ok).length; return p; }
   const anc = S.js.filter(j => j.parti).map(j => [j.id, j.nom]); if (anc.length) p.anc = anc;
   const e = g.e, m = g.m; Object.assign(p, { n: g.n, N: g.N, mode: m.mode, e: { k: e.k, t: e.t, t0: e.t0, fin: e.fin }, part: g.part, faits: Object.keys(g.rep), att: attendus() });
   if (e.mot) p.mot = e.mot; if (m.direct) p.direct = 1;

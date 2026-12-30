@@ -60,8 +60,8 @@ A.passerHoteOk = async d => {
 async function surHote(h) {
   const avant = OL.hote; OL.hote = h; if (h !== OL.uid) { if (hote()) { S = null; entrer(OL.code, 'invite', OL.envoi); } else if (avant && avant !== h && OL.pub) render(); return; }
   if (hote()) return; const code = OL.code, env = OL.envoi, J0 = OL.joueurs;
-  try { const t = await Net.lirePasse(code); if (!t) return; S = JSON.parse(t); entrer(code, 'hote', env); OL.joueurs = J0; persister(); Net.oublierPasse(code).catch(() => {}); if (env.k && S.g && S.g.e && env.k === S.g.e.k) recevoir(OL.uid, env);
-    ouvrirDial({ titre: 'Tu es l’hôte', vue: () => '<p>La partie tourne maintenant sur ton téléphone : garde cette page ouverte. Le bouton ☰ te permet de passer une étape ou de changer d’hôte.</p>', boutons: [{ t: 'Compris', c: '', a: 'fermerDial' }] }); } catch (e) { toast('Impossible de reprendre la main.'); }
+  try { const t = await Net.lirePasse(code); if (!t) return; S = JSON.parse(t); entrer(code, 'hote', env); OL.joueurs = J0; persister(); Net.oublierPasse(code).catch(() => {}); if (Tavlo.actif) { Tavlo.recu = ''; Tavlo.regler(true); Tavlo.dire({ type: 'tavlo-code', code }); } if (env.k && S.g && S.g.e && env.k === S.g.e.k) recevoir(OL.uid, env);
+    ouvrirDial({ titre: Tavlo.actif ? 'C’est toi le chef' : 'Tu es l’hôte', vue: () => `<p>La partie tourne maintenant sur ton appareil : garde cette page ouverte. Le bouton ☰ te permet de passer une étape ou de ${Tavlo.actif ? 'changer les réglages' : 'changer d’hôte'}.</p>`, boutons: [{ t: 'Compris', c: '', a: 'fermerDial' }] }); } catch (e) { toast('Impossible de reprendre la main.'); }
 }
 
 /* ───────── Consignes proposées par les joueurs, validées par l'hôte ───────── */

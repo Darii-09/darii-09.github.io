@@ -6,7 +6,7 @@ const garderSession = () => ecrireCle(CLE.sess, OL.role ? JSON.stringify({ code:
 const persister = () => { if (S && hote()) ecrireCle(CLE.hote, JSON.stringify({ code: OL.code, S })); };
 
 async function avec(f) { if (U.occupe) return; U.occupe = true; U.err = ''; render(); try { if (!window.Net) throw { code: 'network' }; OL.uid = await Net.connecter(CFG()); await f(); } catch (e) { U.err = e && e.dit ? e.dit : messageErreur(e); if (!(e && e.dit)) console.warn('pifometre', e && (e.code || e.message)); } U.occupe = false; render(); }
-const propreNom = t => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 14);
+const propreNom = t => String(t || '').replace(/\s+/g, ' ').trim().slice(0, DANS_TAVLO ? 16 : 14);
 A.creer = () => { const nom = propreNom(U.nom); if (!nom) { U.err = 'Écris ton prénom.'; return render(); } U.nom = nom; ecrireCle(CLE.nom, nom); avec(async () => {
   S = nouvelEtat(OL.uid, nom); OL.joueurs = {}; const code = await Net.creer(JSON.stringify(fairePub())); await Net.rejoindre(code, nom); entrer(code, 'hote'); persister();
 }); };
@@ -43,7 +43,7 @@ function ecouter() {
   });
 }
 function quitterEcoute() { if (arretEcoute) arretEcoute(); arretEcoute = null; clearInterval(minuterie); Object.keys(OL).filter(k => k.startsWith('lu')).forEach(k => delete OL[k]); Object.values(OL.photos).forEach(p => URL.revokeObjectURL(p.url)); OL.photos = {}; }
-function partieFinie(mot) { quitterEcoute(); arreterSon(); if (hote()) { S = null; ecrireCle(CLE.hote, null); } Object.assign(OL, { role: null, code: '', pub: null, priv: null, joueurs: {}, envoi: {} }); garderSession(); if (DIAL) A.fermerDial(); A.chatFermer(); U.ecran = 'accueil'; U.err = ''; try { history.replaceState(null, '', location.pathname); } catch (e) { /* page intégrée */ } if (mot) toast(mot); render(); }
+function partieFinie(mot) { quitterEcoute(); arreterSon(); if (hote()) { S = null; ecrireCle(CLE.hote, null); } Object.assign(OL, { role: null, code: '', pub: null, priv: null, joueurs: {}, envoi: {} }); garderSession(); if (DIAL) A.fermerDial(); A.chatFermer(); U.ecran = 'accueil'; U.err = ''; try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* page intégrée */ } if (mot && !Tavlo.actif) toast(mot); render(); }
 
 /* Publier : `pub` pour tous, `priv` pour chacun, seulement ce qui a changé */
 function publierBientot() { if (!publiPrevue) { publiPrevue = true; setTimeout(() => { publiPrevue = false; publier(); }, 40); } }
@@ -60,7 +60,7 @@ function envoyer(o) { OL.envoi = Object.assign({}, OL.envoi, o); const t = JSON.
 const repondre = o => envoyer(Object.assign({ v: undefined, j: undefined, f: undefined, k: OL.pub.e.k }, o));
 const maRep = () => (OL.pub && OL.pub.e && OL.envoi.k === OL.pub.e.k ? OL.envoi : null);
 
-function surPub(p) { if (hote()) return; surReclame(p); }
+function surPub(p, avant) { if (Tavlo.actif && avant === 'salon' && p.ph === 'jeu') Tavlo.dire({ type: 'tavlo-partie' }); if (hote()) return; surReclame(p); }
 
 /* L'hôte voit arriver et partir les joueurs */
 function surJoueurs(map) {
