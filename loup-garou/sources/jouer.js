@@ -195,24 +195,24 @@ function jourAuto(p, moi, pr) { // s'ajoute à l'écran de jour habituel
 function alerteAuto(p) {
   if (p.pause) return `<div class="jr-alerte">Partie en pause</div>`;
   const j = OL.joueurs[p.hid];
-  if (!hote() && j && j.en === false) return `<div class="jr-alerte">On attend le retour de ${esc(j.nom)} : son téléphone fait tourner la partie.</div>`;
+  if (!hote() && j && j.en === false) return `<div class="jr-alerte">On attend le retour ${esc(de(j.nom))} : son téléphone fait tourner la partie.</div>`;
   return '';
 }
 
 /* ───────── L'hôte : robots, rythme, menu ───────── */
-A.ajouterRobot = () => {
-  if (S.players.length >= MAXJ) return;
+function ajouteRobot() {
   const pris = S.players.map(p => p.name), nom = shuffled(NOMS_ROBOTS).find(n => !pris.some(x => norm(x) === norm(n))) || 'Robot';
-  S.players.push({ id: 'R' + uid(), name: nomLibre(nom, pris), local: true, robot: true }); Store.save(); publierBientot(); render();
-};
+  S.players.push({ id: 'R' + uid(), name: nomLibre(nom, pris), local: true, robot: true });
+}
+A.ajouterRobot = () => { if (S.players.length >= MAXJ) return; ajouteRobot(); Store.save(); publierBientot(); render(); };
 A.retirerRobots = () => { S.players = S.players.filter(p => !p.robot); Store.save(); publierBientot(); render(); };
-A.setRythme = d => { S.setup.rythme = d.r; Store.save(); render(); };
+A.setRythme = d => { S.setup.rythme = d.r; apresReglage(); };
 const absents = () => (enJeu() ? S.game.seats.filter(horsLigne) : []), aVoir = () => S.attente.length + absents().length;
-A.menuHote = () => openDialog({ title: `Partie ${OL.code}`, vue: () => {
-  const en = enJeu() && S.game.auto;
+A.menuHote = () => openDialog({ title: Tavlo.actif ? 'Menu' : `Partie ${OL.code}`, vue: () => {
+  const T = Tavlo.actif, en = enJeu() && S.game.auto;
   return `<div class="menu-list">${en ? `<button class="btn" data-a="commandes">${icon('hourglass')}Commandes de l’hôte</button>` : ''}
     <button class="btn" data-a="gens">${icon('three-friends')}Joueurs${aVoir() ? ` (${[S.attente.length && S.attente.length + ' en attente', absents().length && absents().length + ' hors ligne'].filter(Boolean).join(', ')})` : ''}</button>${en ? `<button class="btn" data-a="autoRetirer">${icon('exit-door')}Un joueur s’en va</button>` : ''}
-    <button class="btn" data-a="passerHote">${icon('crown')}Changer d’hôte</button><button class="btn" data-a="partager">${icon('entry-door')}Inviter quelqu’un</button><button class="btn" data-a="photo">${icon('photo-camera')}Ma photo</button><button class="btn" data-a="menuSon">${icon('sound-on')}Son et musique</button><button class="btn" data-a="versSalon">${icon('campfire')}Arrêter et revenir au salon</button></div>`; }, buttons: [{ label: 'Fermer', a: 'closeDialog' }] });
+    ${T ? `<button class="btn" data-a="reglages">${icon('cog')}Réglages</button>` : `<button class="btn" data-a="passerHote">${icon('crown')}Changer d’hôte</button><button class="btn" data-a="partager">${icon('entry-door')}Inviter quelqu’un</button>`}<button class="btn" data-a="photo">${icon('photo-camera')}Ma photo</button><button class="btn" data-a="menuSon">${icon('sound-on')}Son et musique</button>${T ? `<button class="btn" data-a="settings">${icon('card-play')}Images des cartes</button>` : ''}${T && !en ? '' : `<button class="btn" data-a="versSalon">${icon('campfire')}${T ? 'Arrêter la partie' : 'Arrêter et revenir au salon'}</button>`}</div>`; }, buttons: [{ label: 'Fermer', a: 'closeDialog' }] });
 /* Les commandes de l'hôte, au second plan : un lien discret en bas de l'écran ou le menu, puis un appui long */
 const maintien = (a, t, cls, attrs) => `<button class="btn maintien ${cls || ''}" data-hold="${a}" ${attrs || ''}><i></i><span>${esc(t)}</span></button>`;
 A.commandes = () => { if (enJeu() && S.game.auto) openDialog({ title: 'Commandes de l’hôte', cls: 'commandes', vue: () => {

@@ -3,6 +3,7 @@ const VILLAGE_IDEAS = ['Médard-Collette', 'Thiercelieux', 'Brumeval', 'Sombrebo
 const LIEN_TABLE = /\/loup-garou\/?(index\.html)?$/.test(location.pathname) ? '../' : null;
 
 function viewHome() {
+  if (Tavlo.actif) return Tavlo.vueAttente();
   const sess = lireJson(KEY_OL), reprise = sess && (sess.role === 'invite' || S.soiree);
   const img = imgUrl('accueil');
   return `<div class="screen">${LIEN_TABLE ? `<a class="btn small ghost retour-table" href="${LIEN_TABLE}">La Table</a>` : ''}<div class="home">
@@ -31,7 +32,7 @@ A.mener = d => {
 };
 A.menerOk = () => { S.ui.dialog = null; S.ui.villageInput = ''; S.ui.erreur = null; S.ui.nomIn = S.ui.nomIn || lireNom(); go('village'); };
 A.versRejoindre = () => { S.ui.erreur = null; S.ui.nomIn = S.ui.nomIn || lireNom(); go('rejoindre'); };
-A.settings = () => go('settings');
+A.settings = () => { S.ui.dialog = null; go('settings'); };
 const lireNom = () => { try { return localStorage.getItem(KEY_NOM) || ''; } catch (e) { return ''; } };
 const errHtml = () => S.ui.erreur ? `<div class="alert err" role="alert">${esc(S.ui.erreur)}</div>` : '';
 
@@ -120,7 +121,7 @@ const personne = n => personSvg(PERSON_COLORS[(n - 1) % PERSON_COLORS.length]);
 
 /* ───────── Salon du narrateur ───────── */
 function compo() { // réglages de la partie, avec le nombre de joueurs et de loups calculés
-  const st = S.setup, players = st.prevu || Math.min(MAXJ, Math.max(MINJ, S.players.length)), sug = suggestedWolves(players) + (st.roles.lgb ? 1 : 0);
+  const st = S.setup, players = st.prevu || Math.min(MAXJ, Math.max(MINJ, Tavlo.actif ? Tavlo.combien() : S.players.length)), sug = suggestedWolves(players) + (st.roles.lgb ? 1 : 0);
   const wolves = st.wolvesAuto ? Math.max(sug, Math.min(players - 1, wolfSlotCards(st))) : Math.max(1, Math.min(players - 1, st.wolves));
   return Object.assign({}, st, { players, wolves, sug });
 }
@@ -132,6 +133,7 @@ function pasPret() {
 }
 function viewSalon() {
   if (!S.soiree) return viewHome();
+  if (Tavlo.actif) return Tavlo.vueSalon();
   const st = compo(), c = buildComposition(st), non = pasPret(), pris = S.ui.placePrise;
   const places = S.players.map((p, i) => ({ n: i + 1, name: p.name, cls: (pris === p.id ? 'prise ' : '') + (!p.local && !connecte(p.id) ? 'absent' : ''), dedans: visage(p.id, i + 1), act: `data-a="prendrePlace" data-id="${esc(p.id)}"`, sous: p.local ? `<span class="marque">${icon(p.robot ? 'cog' : 'card-play')}</span>` : '', dit: `${p.name}, place ${i + 1}` }));
   const roles = Object.keys(c.comp).sort((a, b) => ROLES.indexOf(ROLE[a]) - ROLES.indexOf(ROLE[b]));
@@ -170,14 +172,14 @@ function viewSalon() {
     <button class="btn primary" data-a="startGame" ${non ? 'disabled' : ''}>${icon('card-random')}${solo() ? 'Commencer' : S.phone ? 'Distribuer' : 'Distribuer les rôles'}</button></div></div>`;
 }
 function reseauHtml() { return OL.perdu ? `<span class="reseau">Hors ligne</span>` : ''; }
-A.setMini = d => { S.setup.mini = d.m; Store.save(); render(); };
-A.setMode = d => { S.setup.mode = d.m; Store.save(); publierBientot(); render(); };
+A.setMini = d => { S.setup.mini = d.m; apresReglage(); };
+A.setMode = d => { S.setup.mode = d.m; apresReglage(); };
 A.prendrePlace = d => {
   const L = S.players, a = S.ui.placePrise;
   if (!a || a === d.id) { S.ui.placePrise = a ? null : d.id; return render(); }
   const i = L.findIndex(p => p.id === a), j = L.findIndex(p => p.id === d.id);
   if (i >= 0 && j >= 0) [L[i], L[j]] = [L[j], L[i]];
-  S.ui.placePrise = null; Store.save(); publierBientot(); render();
+  S.ui.placePrise = null; if (S.soiree) S.soiree.assis = 1; Store.save(); publierBientot(); render();
 };
 A.lacherPlace = () => { S.ui.placePrise = null; render(); };
 A.retirerJoueur = () => {
@@ -201,7 +203,7 @@ A.partager = async () => {
   try { await navigator.clipboard.writeText(url); toast('Lien copié.'); } catch (e) { toast('Donne le code ' + OL.code + ' à tes amis.'); }
 };
 A.toSetup = () => go('setup');
-A.versSalonDirect = () => go('salon');
+A.versSalonDirect = () => go(Tavlo.actif ? ecranHote() : 'salon');
 
 /* ───────── Rôles ───────── */
 function campLabel(r) { return ({ loups: 'Camp des loups', village: 'Camp du village', ambigu: 'Rôle ambigu', solo: 'Joue seul' })[r.id === 'lgb' ? 'solo' : r.camp] || ''; }
@@ -220,15 +222,16 @@ function viewSetup() {
     const nOn = roles.filter(r => !r.multi && R[r.id]).length;
     return `<div class="group-title">${esc(gr.name)} <span class="n">${nOn ? nOn + ' choisi' + (nOn > 1 ? 's' : '') : ''}</span></div><div class="role-grid">${tiles}</div>`;
   }).join('');
-  const conseils = setupAdvice(st);
+  const conseils = setupAdvice(st), T = Tavlo.actif, suite = T && !enJeu();
   return `<div class="screen" data-keep-scroll="setup"><div class="page">
-    <div class="page-head"><button class="iconbtn" data-a="versSalonDirect" aria-label="Retour au salon">${icon('exit-door')}</button><h2>Rôles</h2></div>
+    <div class="page-head"><button class="iconbtn" data-a="versSalonDirect" aria-label="${T ? 'Retour au jeu' : 'Retour au salon'}">${icon('exit-door')}</button><h2>${T ? 'Réglages' : 'Rôles'}</h2></div>
     <div class="setup">
       <div>
+        ${T ? Tavlo.extras() : ''}
         ${viewSavedComps()}
         <div class="panel counts">
-          <div><span class="field-label">Joueurs ${S.setup.prevu ? '(prévus)' : '(dans le salon)'}</span>
-            <div class="stepper"><button class="btn" data-a="players" data-d="-1" aria-label="Un joueur de moins">−</button><span class="val">${st.players}</span><button class="btn" data-a="players" data-d="1" aria-label="Un joueur de plus">+</button></div>
+          <div><span class="field-label">Joueurs ${T ? '' : S.setup.prevu ? '(prévus)' : '(dans le salon)'}</span>
+            <div class="stepper">${T ? `<span class="val">${st.players}</span>` : `<button class="btn" data-a="players" data-d="-1" aria-label="Un joueur de moins">−</button><span class="val">${st.players}</span><button class="btn" data-a="players" data-d="1" aria-label="Un joueur de plus">+</button>`}</div>
             ${S.setup.prevu ? `<button class="btn small ghost" style="margin-top:8px" data-a="suivreSalon">Suivre le salon (${S.players.length})</button>` : ''}</div>
           <div><span class="field-label">Loups ${S.setup.wolvesAuto ? '(conseillé)' : `(conseillé : ${st.sug})`}</span>
             <div class="stepper"><button class="btn" data-a="wolves" data-d="-1" aria-label="Un loup de moins">−</button><span class="val">${st.wolves}</span><button class="btn" data-a="wolves" data-d="1" aria-label="Un loup de plus">+</button></div>
@@ -251,12 +254,12 @@ function viewSetup() {
           ${c.extra ? `<div class="muted" style="font-size:14px">Avec le Voleur, deux cartes de plus restent au centre.</div>` : ''}
           ${c.problems.map(p => `<div class="alert err">${esc(p)}</div>`).join('')}
           ${conseils.map(p => `<div class="alert tip">${icon('info')}<span>${esc(p)}</span></div>`).join('')}
-          <button class="btn primary" data-a="versSalonDirect">Retour au salon</button>
+          ${T ? '' : '<button class="btn primary" data-a="versSalonDirect">Retour au salon</button>'}
           <button class="btn" data-a="compSave">${icon('save')}Enregistrer cette compo</button>
         </div>
       </aside>
     </div>
-  </div>${S.phone ? `<div class="setup-bar"><div class="sb-info"><b>${st.players} joueurs · ${plural(st.wolves, 'loup', 'loups')}</b><span>${esc(c.problems[0] || 'La compo est bonne.')}</span></div><button class="btn primary" data-a="versSalonDirect">Au salon</button></div>` : ''}</div>`;
+  </div>${S.phone || T ? `<div class="setup-bar ${T ? 'visible' : ''}"><div class="sb-info"><b>${st.players} joueurs · ${plural(st.wolves, 'loup', 'loups')}</b><span>${esc(c.problems[0] || 'La compo est bonne.')}</span></div>${suite ? `<button class="btn primary" data-a="rejouer">${icon('cycle')}Rejouer</button>` : `<button class="btn primary" data-a="versSalonDirect">${T ? 'Retour au jeu' : 'Au salon'}</button>`}</div>` : ''}</div>`;
 }
 function wolfSlotCards(st) { return Object.keys(st.roles).filter(id => st.roles[id] && ROLE[id] && ROLE[id].slot === 'wolf').length; }
 function setupAdvice(st) {
@@ -272,10 +275,10 @@ function setupAdvice(st) {
   }
   return out;
 }
-const apresReglage = () => { Store.save(); publierBientot(); render(); };
+const apresReglage = () => { Tavlo.partager(); Store.save(); publierBientot(); render(); };
 A.players = d => { const st = S.setup; st.prevu = Math.min(MAXJ, Math.max(MINJ, compo().players + (+d.d))); if (st.prevu === S.players.length) st.prevu = null; apresReglage(); };
 A.suivreSalon = () => { S.setup.prevu = null; apresReglage(); };
-A.wolves = d => { const c = compo(); S.setup.wolvesAuto = false; S.setup.wolves = Math.min(c.players - 1, Math.max(1, c.wolves + (+d.d))); apresReglage(); };
+A.wolves = d => { const c = compo(); S.setup.wolvesAuto = false; S.setup.wolves = Math.min(Tavlo.actif ? 5 : MAXJ, c.players - 1, Math.max(1, c.wolves + (+d.d))); apresReglage(); };
 A.wolvesAuto = () => { S.setup.wolvesAuto = true; apresReglage(); };
 A.toggleRole = d => { const r = S.setup.roles; if (r[d.r]) delete r[d.r]; else r[d.r] = 1; apresReglage(); };
 A.toggleOpt = d => { S.setup[d.o] = !S.setup[d.o]; apresReglage(); };
@@ -349,7 +352,7 @@ function viewEnd() {
   return `<div class="screen" data-keep-scroll="fin"><div class="end">
     ${finHtml(g.ended.winner, `${S.soiree ? S.soiree.village : ''} · ${plural(g.night, 'nuit', 'nuits')}`, makePub().seats, evPactes(g), 0, g.ended.text)}
     <div class="row centre"><button class="btn small ghost" data-a="notOver">${icon('anticlockwise-rotation')}Ce n’est pas fini</button><button class="btn small" data-a="compSave">${icon('save')}Enregistrer la compo</button></div>
-    <div class="row centre"><button class="btn primary big" data-a="versSalonOk">${icon('cycle')}Nouvelle partie</button><button class="btn" data-a="endSoiree">${icon('exit-door')}Terminer la soirée</button></div>
+    <div class="row centre">${Tavlo.actif ? Tavlo.basHote() : `<button class="btn primary big" data-a="versSalonOk">${icon('cycle')}Nouvelle partie</button><button class="btn" data-a="endSoiree">${icon('exit-door')}Terminer la soirée</button>`}</div>
   </div></div>`;
 }
 // Même écran pour le narrateur et les joueurs : tous les rôles sont révélés

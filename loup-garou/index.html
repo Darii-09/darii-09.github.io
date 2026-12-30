@@ -1665,7 +1665,9 @@ function nextNight(g) {
 }
 
 /* ═════════ État, sauvegarde, médias et rendu ═════════ */
-const KEY = 'loupgarou.soiree', KEY_PREF = 'loupgarou.reglages', KEY_OL = 'loupgarou.enligne', KEY_NOM = 'loupgarou.nom';
+// Dans Tavlo (voir tavlo.js), la partie et les réglages sont rangés à part : ils ne se mélangent pas à ceux de La Table
+const DANS_TAVLO = window.parent !== window && /[?&]tavlo\b/.test(location.search), RANGE = DANS_TAVLO ? 'loupgarou.tavlo.' : 'loupgarou.';
+const KEY = RANGE + 'soiree', KEY_PREF = RANGE + 'reglages', KEY_OL = RANGE + 'enligne', KEY_NOM = RANGE + 'nom';
 function defaultSetup() { return { prevu: null, rythme: 'normal', mini: 'gains', wolves: 1, wolvesAuto: true, roles: { voyante: 1, sorciere: 1, chasseur: 1, cupidon: 1 }, mode: 'clair', capitaine: true, garde: false, events: { on: false, off: {}, noRepeat: true } }; }
 function defaultSettings() { return { amb: true, mus: true, ambVol: 0.7, musVol: 0.45 }; }
 
@@ -2104,7 +2106,7 @@ function sortir(message) {
   Audio2.stopAll();
   try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
   S.ui.dialog = null; S.ui.tient = false; go('home');
-  if (message) toast(message);
+  if (message && !Tavlo.actif) toast(message);
 }
 
 /* ───────── Côté narrateur ───────── */
@@ -2129,7 +2131,7 @@ function surJoueurs(brut) {
     if (ancien) return demandePlace(id, ancien);
     if (S.game) { S.attente.push({ id, name: nomLibre(map[id].nom, S.attente.map(x => x.name)) }); toast(`${map[id].nom} attend la prochaine partie.`); }
     else if (S.players.length >= MAXJ) S.attente.push({ id, name: nomLibre(map[id].nom, connus().map(x => x.name)) });
-    else { S.players.push({ id, name: nomLibre(map[id].nom, connus().map(x => x.name)) }); if (Object.keys(avant).length) toast(`${S.players[S.players.length - 1].name} entre dans le village.`); }
+    else { S.players.push({ id, name: nomLibre(map[id].nom, connus().map(x => x.name)) }); if (Object.keys(avant).length && !Tavlo.actif) toast(`${S.players[S.players.length - 1].name} entre dans le village.`); }
   });
   S.attente = S.attente.filter(p => map[p.id]);
   if (!S.game) S.players = S.players.filter(p => p.local || map[p.id]);
@@ -2176,6 +2178,7 @@ function makePub() {
   const g = S.game, so = S.soiree || {}, st = S.setup;
   const pub = { v: 1, village: so.village || '', imgs: OL.imgs, mode: g ? g.mode : st.mode, comp: compoActuelle() };
   if (so.auto) { pub.auto = 1; pub.hid = OL.uid; }
+  if (Tavlo.actif && !g && !Tavlo.attend) pub.arret = 1;
   pubGens(pub);
   if (S.screen === 'present' && S.present) { const it = S.present.list[S.present.idx]; pub.present = { r: it.id, n: it.n, i: S.present.idx + 1, t: S.present.list.length }; }
   if (!g) return Object.assign(pub, { phase: 'salon', roster: S.players.map(p => (p.robot ? { id: p.id, name: p.name, b: 1 } : { id: p.id, name: p.name })) });
@@ -2327,6 +2330,7 @@ function surPub(t) {
   const p = t ? lireSur(t) : null; if (!p) return;
   const av = OL.pub; OL.pub = p;
   if (!av || av.pas !== p.pas || (p.vote && (!av.vote || av.vote.id !== p.vote.id))) { OL.sel = null; OL.choix = {}; }
+  if (Tavlo.actif && av && av.gid !== p.gid && p.phase === 'jeu') Tavlo.dire({ type: 'tavlo-partie' });
   if (av && av.gid !== p.gid) { OL.envoi = p.phase === 'salon' && OL.envoi.props ? { props: OL.envoi.props } : {}; OL.mini = null; OL.lu = []; S.vues = {}; S.ui.coup = null; }
   if (av && p.tir && !(av.tir && av.tir.id === p.tir.id)) coupDeFeu(p.tir);
   if (!hote()) { recevoirImages(p.imgs || {}); if (p.auto && av) sonsPub(av, p); Audio2.apply(); }
@@ -2338,7 +2342,7 @@ function surPriv(v) {
   const id = x => (x && x.act ? x.act.id : '') + (x && x.choix ? x.choix.id : '');
   if (id(OL.priv) !== id(v)) {
     OL.sel = null; OL.choix = {};
-    if (OL.pub && OL.pub.auto && id(v)) try { navigator.vibrate(180); } catch (e) {} // c'est ton tour
+    if (OL.pub && OL.pub.auto && id(v)) { try { navigator.vibrate(180); } catch (e) {} if (hote() && (S.screen === 'setup' || S.screen === 'settings')) go('joueur'); } // c'est ton tour
   }
   OL.priv = v;
 }
@@ -2366,6 +2370,7 @@ const VILLAGE_IDEAS = ['Médard-Collette', 'Thiercelieux', 'Brumeval', 'Sombrebo
 const LIEN_TABLE = /\/loup-garou\/?(index\.html)?$/.test(location.pathname) ? '../' : null;
 
 function viewHome() {
+  if (Tavlo.actif) return Tavlo.vueAttente();
   const sess = lireJson(KEY_OL), reprise = sess && (sess.role === 'invite' || S.soiree);
   const img = imgUrl('accueil');
   return `<div class="screen">${LIEN_TABLE ? `<a class="btn small ghost retour-table" href="${LIEN_TABLE}">La Table</a>` : ''}<div class="home">
@@ -2394,7 +2399,7 @@ A.mener = d => {
 };
 A.menerOk = () => { S.ui.dialog = null; S.ui.villageInput = ''; S.ui.erreur = null; S.ui.nomIn = S.ui.nomIn || lireNom(); go('village'); };
 A.versRejoindre = () => { S.ui.erreur = null; S.ui.nomIn = S.ui.nomIn || lireNom(); go('rejoindre'); };
-A.settings = () => go('settings');
+A.settings = () => { S.ui.dialog = null; go('settings'); };
 const lireNom = () => { try { return localStorage.getItem(KEY_NOM) || ''; } catch (e) { return ''; } };
 const errHtml = () => S.ui.erreur ? `<div class="alert err" role="alert">${esc(S.ui.erreur)}</div>` : '';
 
@@ -2483,7 +2488,7 @@ const personne = n => personSvg(PERSON_COLORS[(n - 1) % PERSON_COLORS.length]);
 
 /* ───────── Salon du narrateur ───────── */
 function compo() { // réglages de la partie, avec le nombre de joueurs et de loups calculés
-  const st = S.setup, players = st.prevu || Math.min(MAXJ, Math.max(MINJ, S.players.length)), sug = suggestedWolves(players) + (st.roles.lgb ? 1 : 0);
+  const st = S.setup, players = st.prevu || Math.min(MAXJ, Math.max(MINJ, Tavlo.actif ? Tavlo.combien() : S.players.length)), sug = suggestedWolves(players) + (st.roles.lgb ? 1 : 0);
   const wolves = st.wolvesAuto ? Math.max(sug, Math.min(players - 1, wolfSlotCards(st))) : Math.max(1, Math.min(players - 1, st.wolves));
   return Object.assign({}, st, { players, wolves, sug });
 }
@@ -2495,6 +2500,7 @@ function pasPret() {
 }
 function viewSalon() {
   if (!S.soiree) return viewHome();
+  if (Tavlo.actif) return Tavlo.vueSalon();
   const st = compo(), c = buildComposition(st), non = pasPret(), pris = S.ui.placePrise;
   const places = S.players.map((p, i) => ({ n: i + 1, name: p.name, cls: (pris === p.id ? 'prise ' : '') + (!p.local && !connecte(p.id) ? 'absent' : ''), dedans: visage(p.id, i + 1), act: `data-a="prendrePlace" data-id="${esc(p.id)}"`, sous: p.local ? `<span class="marque">${icon(p.robot ? 'cog' : 'card-play')}</span>` : '', dit: `${p.name}, place ${i + 1}` }));
   const roles = Object.keys(c.comp).sort((a, b) => ROLES.indexOf(ROLE[a]) - ROLES.indexOf(ROLE[b]));
@@ -2533,14 +2539,14 @@ function viewSalon() {
     <button class="btn primary" data-a="startGame" ${non ? 'disabled' : ''}>${icon('card-random')}${solo() ? 'Commencer' : S.phone ? 'Distribuer' : 'Distribuer les rôles'}</button></div></div>`;
 }
 function reseauHtml() { return OL.perdu ? `<span class="reseau">Hors ligne</span>` : ''; }
-A.setMini = d => { S.setup.mini = d.m; Store.save(); render(); };
-A.setMode = d => { S.setup.mode = d.m; Store.save(); publierBientot(); render(); };
+A.setMini = d => { S.setup.mini = d.m; apresReglage(); };
+A.setMode = d => { S.setup.mode = d.m; apresReglage(); };
 A.prendrePlace = d => {
   const L = S.players, a = S.ui.placePrise;
   if (!a || a === d.id) { S.ui.placePrise = a ? null : d.id; return render(); }
   const i = L.findIndex(p => p.id === a), j = L.findIndex(p => p.id === d.id);
   if (i >= 0 && j >= 0) [L[i], L[j]] = [L[j], L[i]];
-  S.ui.placePrise = null; Store.save(); publierBientot(); render();
+  S.ui.placePrise = null; if (S.soiree) S.soiree.assis = 1; Store.save(); publierBientot(); render();
 };
 A.lacherPlace = () => { S.ui.placePrise = null; render(); };
 A.retirerJoueur = () => {
@@ -2564,7 +2570,7 @@ A.partager = async () => {
   try { await navigator.clipboard.writeText(url); toast('Lien copié.'); } catch (e) { toast('Donne le code ' + OL.code + ' à tes amis.'); }
 };
 A.toSetup = () => go('setup');
-A.versSalonDirect = () => go('salon');
+A.versSalonDirect = () => go(Tavlo.actif ? ecranHote() : 'salon');
 
 /* ───────── Rôles ───────── */
 function campLabel(r) { return ({ loups: 'Camp des loups', village: 'Camp du village', ambigu: 'Rôle ambigu', solo: 'Joue seul' })[r.id === 'lgb' ? 'solo' : r.camp] || ''; }
@@ -2583,15 +2589,16 @@ function viewSetup() {
     const nOn = roles.filter(r => !r.multi && R[r.id]).length;
     return `<div class="group-title">${esc(gr.name)} <span class="n">${nOn ? nOn + ' choisi' + (nOn > 1 ? 's' : '') : ''}</span></div><div class="role-grid">${tiles}</div>`;
   }).join('');
-  const conseils = setupAdvice(st);
+  const conseils = setupAdvice(st), T = Tavlo.actif, suite = T && !enJeu();
   return `<div class="screen" data-keep-scroll="setup"><div class="page">
-    <div class="page-head"><button class="iconbtn" data-a="versSalonDirect" aria-label="Retour au salon">${icon('exit-door')}</button><h2>Rôles</h2></div>
+    <div class="page-head"><button class="iconbtn" data-a="versSalonDirect" aria-label="${T ? 'Retour au jeu' : 'Retour au salon'}">${icon('exit-door')}</button><h2>${T ? 'Réglages' : 'Rôles'}</h2></div>
     <div class="setup">
       <div>
+        ${T ? Tavlo.extras() : ''}
         ${viewSavedComps()}
         <div class="panel counts">
-          <div><span class="field-label">Joueurs ${S.setup.prevu ? '(prévus)' : '(dans le salon)'}</span>
-            <div class="stepper"><button class="btn" data-a="players" data-d="-1" aria-label="Un joueur de moins">−</button><span class="val">${st.players}</span><button class="btn" data-a="players" data-d="1" aria-label="Un joueur de plus">+</button></div>
+          <div><span class="field-label">Joueurs ${T ? '' : S.setup.prevu ? '(prévus)' : '(dans le salon)'}</span>
+            <div class="stepper">${T ? `<span class="val">${st.players}</span>` : `<button class="btn" data-a="players" data-d="-1" aria-label="Un joueur de moins">−</button><span class="val">${st.players}</span><button class="btn" data-a="players" data-d="1" aria-label="Un joueur de plus">+</button>`}</div>
             ${S.setup.prevu ? `<button class="btn small ghost" style="margin-top:8px" data-a="suivreSalon">Suivre le salon (${S.players.length})</button>` : ''}</div>
           <div><span class="field-label">Loups ${S.setup.wolvesAuto ? '(conseillé)' : `(conseillé : ${st.sug})`}</span>
             <div class="stepper"><button class="btn" data-a="wolves" data-d="-1" aria-label="Un loup de moins">−</button><span class="val">${st.wolves}</span><button class="btn" data-a="wolves" data-d="1" aria-label="Un loup de plus">+</button></div>
@@ -2614,12 +2621,12 @@ function viewSetup() {
           ${c.extra ? `<div class="muted" style="font-size:14px">Avec le Voleur, deux cartes de plus restent au centre.</div>` : ''}
           ${c.problems.map(p => `<div class="alert err">${esc(p)}</div>`).join('')}
           ${conseils.map(p => `<div class="alert tip">${icon('info')}<span>${esc(p)}</span></div>`).join('')}
-          <button class="btn primary" data-a="versSalonDirect">Retour au salon</button>
+          ${T ? '' : '<button class="btn primary" data-a="versSalonDirect">Retour au salon</button>'}
           <button class="btn" data-a="compSave">${icon('save')}Enregistrer cette compo</button>
         </div>
       </aside>
     </div>
-  </div>${S.phone ? `<div class="setup-bar"><div class="sb-info"><b>${st.players} joueurs · ${plural(st.wolves, 'loup', 'loups')}</b><span>${esc(c.problems[0] || 'La compo est bonne.')}</span></div><button class="btn primary" data-a="versSalonDirect">Au salon</button></div>` : ''}</div>`;
+  </div>${S.phone || T ? `<div class="setup-bar ${T ? 'visible' : ''}"><div class="sb-info"><b>${st.players} joueurs · ${plural(st.wolves, 'loup', 'loups')}</b><span>${esc(c.problems[0] || 'La compo est bonne.')}</span></div>${suite ? `<button class="btn primary" data-a="rejouer">${icon('cycle')}Rejouer</button>` : `<button class="btn primary" data-a="versSalonDirect">${T ? 'Retour au jeu' : 'Au salon'}</button>`}</div>` : ''}</div>`;
 }
 function wolfSlotCards(st) { return Object.keys(st.roles).filter(id => st.roles[id] && ROLE[id] && ROLE[id].slot === 'wolf').length; }
 function setupAdvice(st) {
@@ -2635,10 +2642,10 @@ function setupAdvice(st) {
   }
   return out;
 }
-const apresReglage = () => { Store.save(); publierBientot(); render(); };
+const apresReglage = () => { Tavlo.partager(); Store.save(); publierBientot(); render(); };
 A.players = d => { const st = S.setup; st.prevu = Math.min(MAXJ, Math.max(MINJ, compo().players + (+d.d))); if (st.prevu === S.players.length) st.prevu = null; apresReglage(); };
 A.suivreSalon = () => { S.setup.prevu = null; apresReglage(); };
-A.wolves = d => { const c = compo(); S.setup.wolvesAuto = false; S.setup.wolves = Math.min(c.players - 1, Math.max(1, c.wolves + (+d.d))); apresReglage(); };
+A.wolves = d => { const c = compo(); S.setup.wolvesAuto = false; S.setup.wolves = Math.min(Tavlo.actif ? 5 : MAXJ, c.players - 1, Math.max(1, c.wolves + (+d.d))); apresReglage(); };
 A.wolvesAuto = () => { S.setup.wolvesAuto = true; apresReglage(); };
 A.toggleRole = d => { const r = S.setup.roles; if (r[d.r]) delete r[d.r]; else r[d.r] = 1; apresReglage(); };
 A.toggleOpt = d => { S.setup[d.o] = !S.setup[d.o]; apresReglage(); };
@@ -2712,7 +2719,7 @@ function viewEnd() {
   return `<div class="screen" data-keep-scroll="fin"><div class="end">
     ${finHtml(g.ended.winner, `${S.soiree ? S.soiree.village : ''} · ${plural(g.night, 'nuit', 'nuits')}`, makePub().seats, evPactes(g), 0, g.ended.text)}
     <div class="row centre"><button class="btn small ghost" data-a="notOver">${icon('anticlockwise-rotation')}Ce n’est pas fini</button><button class="btn small" data-a="compSave">${icon('save')}Enregistrer la compo</button></div>
-    <div class="row centre"><button class="btn primary big" data-a="versSalonOk">${icon('cycle')}Nouvelle partie</button><button class="btn" data-a="endSoiree">${icon('exit-door')}Terminer la soirée</button></div>
+    <div class="row centre">${Tavlo.actif ? Tavlo.basHote() : `<button class="btn primary big" data-a="versSalonOk">${icon('cycle')}Nouvelle partie</button><button class="btn" data-a="endSoiree">${icon('exit-door')}Terminer la soirée</button>`}</div>
   </div></div>`;
 }
 // Même écran pour le narrateur et les joueurs : tous les rôles sont révélés
@@ -3402,9 +3409,9 @@ A.seatFlag = d => {
 A.gens = () => openDialog({ title: 'Joueurs', vue: () => {
   const g = S.game; if (!g) return '<p>La partie n’a pas commencé.</p>';
   return `${S.attente.map(p => { const L = g.seats.filter(x => !x.local && !connecte(x.id)).sort((a, b) => (norm(b.name) === norm(p.name)) - (norm(a.name) === norm(p.name)));
-    return `<div class="alert warn"><b>${esc(p.name)}</b> vient d’entrer avec le code.${L.length ? ` Si c’est quelqu’un de la partie sur un autre téléphone, donne-lui sa place :<div class="chips" style="margin-top:8px">${L.map(x => `<button class="chip" data-a="donnerPlace" data-id="${esc(p.id)}" data-n="${x.n}">${esc(x.name)}</button>`).join('')}</div>` : ' Il jouera à la prochaine partie.'}</div>`; }).join('')}
+    return `<div class="alert warn"><b>${esc(p.name)}</b> ${Tavlo.actif ? 'vient d’arriver' : 'vient d’entrer avec le code'}.${L.length ? ` Si c’est quelqu’un de la partie sur un autre téléphone, donne-lui sa place :<div class="chips" style="margin-top:8px">${L.map(x => `<button class="chip" data-a="donnerPlace" data-id="${esc(p.id)}" data-n="${x.n}">${esc(x.name)}</button>`).join('')}</div>` : ' Il jouera à la prochaine partie.'}</div>`; }).join('')}
     <div class="gens">${g.seats.map(x => `<div class="gens-l"><i class="point ${x.local ? 'local' : connecte(x.id) ? 'on' : ''}"></i><span>${esc(x.name)}</span><small>${x.robot ? 'robot' : x.local ? 'sans téléphone' : connecte(x.id) ? 'connecté' : 'hors ligne'}</small>${g.auto ? (horsLigne(x) ? `<button class="btn small ${x.remplace ? 'on' : 'ghost'}" data-a="remplacer" data-n="${x.n}">${x.remplace ? 'Un robot joue' : 'Mettre un robot'}</button>` : '<i></i>') : `<button class="btn small ghost" data-a="carteLocale" data-n="${x.n}">Sa carte</button>`}</div>`).join('')}</div>
-    <div class="row"><span class="grand-code petit">${esc(OL.code)}</span><button class="btn small" data-a="partager">Envoyer le lien</button></div>`; }, buttons: [{ label: 'Fermer', a: 'closeDialog', cls: 'primary' }] });
+    ${Tavlo.actif ? '' : `<div class="row"><span class="grand-code petit">${esc(OL.code)}</span><button class="btn small" data-a="partager">Envoyer le lien</button></div>`}`; }, buttons: [{ label: 'Fermer', a: 'closeDialog', cls: 'primary' }] });
 A.donnerPlace = d => {
   const g = S.game, x = seat(g, +d.n), p = S.players.find(y => y.id === x.id), vieux = x.id;
   x.id = d.id; if (p) p.id = d.id; S.attente = S.attente.filter(y => y.id !== d.id);
@@ -3458,7 +3465,7 @@ A.menu = () => openDialog({ title: 'Menu du narrateur', html: `<div class="menu-
     ${S.phone ? `<button class="btn" data-a="menuRoles">${icon('eye-target')}${S.ui.showRoles ? 'Masquer les rôles' : 'Afficher les rôles'}</button><button class="btn" data-a="menuSound">${icon('sound-on')}Son et musique</button>` : ''}
     <button class="btn" data-a="eliminate">${icon('death-skull')}Éliminer un joueur</button><button class="btn" data-a="quit">${icon('exit-door')}Un joueur s’en va</button>
     <button class="btn" data-a="redistribute">${icon('cycle')}Redistribuer les rôles</button><button class="btn" data-a="endPick">${icon('crown')}Finir la partie</button>
-    <button class="btn" data-a="versSalon">${icon('campfire')}Arrêter et revenir au salon</button></div>`, buttons: [{ label: 'Fermer', a: 'closeDialog' }] });
+    ${Tavlo.actif ? `<button class="btn" data-a="reglages">${icon('cog')}Réglages</button><button class="btn" data-a="settings">${icon('card-play')}Images et sons</button>` : ''}<button class="btn" data-a="versSalon">${icon('campfire')}${Tavlo.actif ? 'Arrêter la partie' : 'Arrêter et revenir au salon'}</button></div>`, buttons: [{ label: 'Fermer', a: 'closeDialog' }] });
 A.menuRoles = () => { S.ui.dialog = null; S.ui.showRoles = !S.ui.showRoles; render(); };
 A.menuSound = () => { S.ui.dialog = null; S.ui.soundPanel = true; render(); };
 A.toggleRoles = () => { S.ui.showRoles = !S.ui.showRoles; render(); };
@@ -3466,8 +3473,8 @@ A.eliminate = () => startSeatPick('eliminate');
 A.quit = () => startSeatPick('quit');
 A.endPick = () => openDialog({ title: 'Fin de partie', text: 'Qui a gagné ?', html: `<div class="chips">${WINNERS.map(w => `<button class="chip" data-a="confirmWin" data-w="${w.id}">${esc(w.name)}</button>`).join('')}</div>`, buttons: [{ label: 'Annuler', a: 'closeDialog' }] });
 A.redistribute = () => openDialog({ title: 'Redistribuer les rôles ?', text: 'La partie en cours s’arrête et de nouveaux rôles sont tirés au sort.', buttons: [{ label: 'Annuler', a: 'closeDialog' }, { label: 'Redistribuer', a: 'redistSame', cls: 'primary' }] });
-A.redistSame = () => { S.game = null; rangerJoueurs(); const non = pasPret(); if (non) { S.ui.dialog = null; go('salon'); return toast(non); } A.startGame(); };
-A.versSalon = () => openDialog({ title: 'Arrêter la partie ?', text: 'Tout le monde revient au salon. Les rôles de cette partie sont oubliés.', buttons: [{ label: 'Continuer la partie', a: 'closeDialog' }, { label: 'Arrêter', a: 'versSalonOk', cls: 'primary' }] });
+A.redistSame = () => { if (Tavlo.actif) return Tavlo.rassembler(); S.game = null; rangerJoueurs(); const non = pasPret(); if (non) { S.ui.dialog = null; go('salon'); return toast(non); } A.startGame(); };
+A.versSalon = () => openDialog({ title: 'Arrêter la partie ?', text: Tavlo.actif ? 'Les rôles de cette partie sont oubliés. Tu pourras en relancer une tout de suite.' : 'Tout le monde revient au salon. Les rôles de cette partie sont oubliés.', buttons: [{ label: 'Continuer la partie', a: 'closeDialog' }, { label: 'Arrêter', a: 'versSalonOk', cls: 'primary' }] });
 
 /* ───────── Libellé du bouton Annuler ───────── */
 function undoLabel(p, B0, G) {
@@ -3739,8 +3746,8 @@ function viewJoueur() {
   const moi = moiPub(), pr = OL.priv && OL.priv.g === p.gid ? OL.priv : null;
   const hoteJoue = hote() && p.auto;
   const chip = p.phase === 'jeu' ? phaseLabel(p.nuit, p.sec) : { ic: 'campfire', t: p.phase === 'fin' ? 'Fin' : 'Salon' };
-  const c = p.phase === 'fin' ? { corps: `<div class="end">${finHtml(p.gagnant, `${p.village} · ${plural(p.nuits, 'nuit', 'nuits')}`, p.seats, p.pactes, moi ? moi.n : 0, p.raison)}${hoteJoue ? '' : `<p class="attente">${p.auto ? esc(nomHote()) : 'Le narrateur'} prépare la suite.</p>`}${p.auto ? hDiscussion('v') : ''}</div>`,
-      bas: hoteJoue ? `<button class="btn primary big" data-a="versSalonOk">${icon('cycle')}Nouvelle partie</button><button class="btn small" data-a="endSoiree">Terminer</button>` : '' }
+  const c = p.phase === 'fin' ? { corps: `<div class="end">${finHtml(p.gagnant, `${p.village} · ${plural(p.nuits, 'nuit', 'nuits')}`, p.seats, p.pactes, moi ? moi.n : 0, p.raison)}${hoteJoue ? '' : `<p class="attente">${Tavlo.actif ? `En attente que ${esc(Tavlo.chef())} relance la partie.` : `${p.auto ? esc(nomHote()) : 'Le narrateur'} prépare la suite.`}</p>`}${p.auto ? hDiscussion('v') : ''}</div>`,
+      bas: !hoteJoue ? '' : Tavlo.actif ? Tavlo.basHote() : `<button class="btn primary big" data-a="versSalonOk">${icon('cycle')}Nouvelle partie</button><button class="btn small" data-a="endSoiree">Terminer</button>` }
     : jAttends(p) && !moi ? hVerif() : p.phase === 'salon' || p.present ? salonJoueur(p) : jeuJoueur(p, moi, pr);
   return `<div class="jr ${c.cls || ''}"><header class="topbar"><span class="village">${esc(p.village)}</span><span class="phase-chip">${icon(chip.ic)}${esc(chip.t)}</span>${reseauHtml()}<span class="spacer"></span>${p.auto ? boutonChat() : ''}
       <button class="iconbtn" data-a="voirRoles" aria-label="Rôles de la partie">${icon('scroll-unfurled')}</button><button class="iconbtn" data-a="${hoteJoue ? 'menuHote' : 'menuJoueur'}" aria-label="Menu">${icon('hamburger-menu')}${hoteJoue && aVoir() ? `<i class="pastille">${aVoir()}</i>` : ''}</button></header>
@@ -3759,6 +3766,7 @@ function rolesChips(p) { return `<div class="chips centre">${rolesTries(p.comp).
 const hVerif = () => ({ corps: `<div class="jr-nuit"><div class="lune">${icon('campfire')}</div>${tete('Un instant', 'On vérifie que c’est bien toi avant de te rendre ta place…')}</div>` });
 function salonJoueur(p) {
   if (p.present) return { corps: `<div class="jr-tete"><p>Rôle ${p.present.i} sur ${p.present.t}</p></div>${presentHtml(p.present.r, p.present.n)}` };
+  if (Tavlo.actif) return Tavlo.vueInvite(p);
   return { corps: `${tete('Bienvenue', `Tu es dans le village, ${OL.nom}. ${p.auto ? nomHote() : 'Le narrateur'} prépare la partie.`)}${hAppli()}${hEchanges()}${rondPub({ libre: 'demanderPlace' })}<p class="attente">Touche quelqu’un pour demander à échanger vos places, ou touche-toi pour ta photo.</p>${p.auto ? hDiscussion('v') : ''}<h2 class="jr-h">Rôles prévus</h2>${rolesChips(p)}${modeHtml(p)}`,
     bas: `<button class="btn primary big" data-a="tousRoles">${icon('scroll-unfurled')}Voir et proposer des rôles</button>` };
 }
@@ -3875,7 +3883,7 @@ function tickJoueur() {
 /* ───────── Rôles et menu ───────── */
 A.voirRoles = () => openDialog({ title: 'Rôles de la partie', html: `<div class="menu-list">${rolesTries(OL.pub.comp).map(id => `<details class="role-det"><summary>${roleArt(id)}<b>${esc(roleFull(id))}${OL.pub.comp[id] > 1 ? ' × ' + OL.pub.comp[id] : ''}</b></summary><p>${esc(ROLE_LONG[id] || ROLE[id].desc)}</p></details>`).join('')}</div>${OL.pub.comp.voleur ? '<p class="muted">Avec le Voleur, deux de ces cartes sont restées au centre.</p>' : ''}${modeHtml(OL.pub)}`, buttons: [{ label: 'Fermer', a: 'closeDialog', cls: 'primary' }] });
 A.voirRole = d => openDialog({ title: roleFull(d.r), text: ROLE_LONG[d.r] || ROLE[d.r].desc, buttons: [{ label: 'Fermer', a: 'closeDialog', cls: 'primary' }] });
-A.menuJoueur = () => openDialog({ title: `Partie ${OL.code}`, html: `<div class="menu-list"><button class="btn" data-a="partager">${icon('entry-door')}Inviter quelqu’un</button><button class="btn" data-a="photo">${icon('photo-camera')}Ma photo</button>${OL.pub && OL.pub.auto ? `<button class="btn" data-a="menuSon">${icon('sound-on')}Son et musique</button>` : ''}<button class="btn" data-a="quitterPartie">${icon('exit-door')}Quitter la partie</button></div>`, buttons: [{ label: 'Fermer', a: 'closeDialog' }] });
+A.menuJoueur = () => openDialog({ title: Tavlo.actif ? 'Menu' : `Partie ${OL.code}`, html: `<div class="menu-list">${Tavlo.actif ? '' : `<button class="btn" data-a="partager">${icon('entry-door')}Inviter quelqu’un</button>`}<button class="btn" data-a="photo">${icon('photo-camera')}Ma photo</button>${OL.pub && OL.pub.auto ? `<button class="btn" data-a="menuSon">${icon('sound-on')}Son et musique</button>` : ''}<button class="btn" data-a="${Tavlo.actif ? 'tavloSalon' : 'quitterPartie'}">${icon('exit-door')}${Tavlo.actif ? 'Retour au salon' : 'Quitter la partie'}</button></div>`, buttons: [{ label: 'Fermer', a: 'closeDialog' }] });
 A.quitterPartie = () => openDialog({ title: 'Quitter la partie ?', text: 'Tu pourras revenir avec le même code et le même prénom.', buttons: [{ label: 'Rester', a: 'closeDialog' }, { label: 'Quitter', a: 'quitterPartieOk', cls: 'primary' }] });
 A.quitterPartieOk = () => { Net.quitter(OL.code).catch(() => {}); sortir(); };
 
@@ -4207,24 +4215,24 @@ function jourAuto(p, moi, pr) { // s'ajoute à l'écran de jour habituel
 function alerteAuto(p) {
   if (p.pause) return `<div class="jr-alerte">Partie en pause</div>`;
   const j = OL.joueurs[p.hid];
-  if (!hote() && j && j.en === false) return `<div class="jr-alerte">On attend le retour de ${esc(j.nom)} : son téléphone fait tourner la partie.</div>`;
+  if (!hote() && j && j.en === false) return `<div class="jr-alerte">On attend le retour ${esc(de(j.nom))} : son téléphone fait tourner la partie.</div>`;
   return '';
 }
 
 /* ───────── L'hôte : robots, rythme, menu ───────── */
-A.ajouterRobot = () => {
-  if (S.players.length >= MAXJ) return;
+function ajouteRobot() {
   const pris = S.players.map(p => p.name), nom = shuffled(NOMS_ROBOTS).find(n => !pris.some(x => norm(x) === norm(n))) || 'Robot';
-  S.players.push({ id: 'R' + uid(), name: nomLibre(nom, pris), local: true, robot: true }); Store.save(); publierBientot(); render();
-};
+  S.players.push({ id: 'R' + uid(), name: nomLibre(nom, pris), local: true, robot: true });
+}
+A.ajouterRobot = () => { if (S.players.length >= MAXJ) return; ajouteRobot(); Store.save(); publierBientot(); render(); };
 A.retirerRobots = () => { S.players = S.players.filter(p => !p.robot); Store.save(); publierBientot(); render(); };
-A.setRythme = d => { S.setup.rythme = d.r; Store.save(); render(); };
+A.setRythme = d => { S.setup.rythme = d.r; apresReglage(); };
 const absents = () => (enJeu() ? S.game.seats.filter(horsLigne) : []), aVoir = () => S.attente.length + absents().length;
-A.menuHote = () => openDialog({ title: `Partie ${OL.code}`, vue: () => {
-  const en = enJeu() && S.game.auto;
+A.menuHote = () => openDialog({ title: Tavlo.actif ? 'Menu' : `Partie ${OL.code}`, vue: () => {
+  const T = Tavlo.actif, en = enJeu() && S.game.auto;
   return `<div class="menu-list">${en ? `<button class="btn" data-a="commandes">${icon('hourglass')}Commandes de l’hôte</button>` : ''}
     <button class="btn" data-a="gens">${icon('three-friends')}Joueurs${aVoir() ? ` (${[S.attente.length && S.attente.length + ' en attente', absents().length && absents().length + ' hors ligne'].filter(Boolean).join(', ')})` : ''}</button>${en ? `<button class="btn" data-a="autoRetirer">${icon('exit-door')}Un joueur s’en va</button>` : ''}
-    <button class="btn" data-a="passerHote">${icon('crown')}Changer d’hôte</button><button class="btn" data-a="partager">${icon('entry-door')}Inviter quelqu’un</button><button class="btn" data-a="photo">${icon('photo-camera')}Ma photo</button><button class="btn" data-a="menuSon">${icon('sound-on')}Son et musique</button><button class="btn" data-a="versSalon">${icon('campfire')}Arrêter et revenir au salon</button></div>`; }, buttons: [{ label: 'Fermer', a: 'closeDialog' }] });
+    ${T ? `<button class="btn" data-a="reglages">${icon('cog')}Réglages</button>` : `<button class="btn" data-a="passerHote">${icon('crown')}Changer d’hôte</button><button class="btn" data-a="partager">${icon('entry-door')}Inviter quelqu’un</button>`}<button class="btn" data-a="photo">${icon('photo-camera')}Ma photo</button><button class="btn" data-a="menuSon">${icon('sound-on')}Son et musique</button>${T ? `<button class="btn" data-a="settings">${icon('card-play')}Images des cartes</button>` : ''}${T && !en ? '' : `<button class="btn" data-a="versSalon">${icon('campfire')}${T ? 'Arrêter la partie' : 'Arrêter et revenir au salon'}</button>`}</div>`; }, buttons: [{ label: 'Fermer', a: 'closeDialog' }] });
 /* Les commandes de l'hôte, au second plan : un lien discret en bas de l'écran ou le menu, puis un appui long */
 const maintien = (a, t, cls, attrs) => `<button class="btn maintien ${cls || ''}" data-hold="${a}" ${attrs || ''}><i></i><span>${esc(t)}</span></button>`;
 A.commandes = () => { if (enJeu() && S.game.auto) openDialog({ title: 'Commandes de l’hôte', cls: 'commandes', vue: () => {
@@ -4404,7 +4412,8 @@ function suivantAuto() {
   changed();
 }
 function entrerAuto(s) { // appelé à la fin de enterStep
-  const g = S.game, a = g.auto, r = rythme(g), now = Date.now();
+  const g = S.game, a = g.auto; if (a.voulu) { a.rythme = a.voulu; delete a.voulu; } // changé par l'hôte pendant l'étape d'avant
+  const r = rythme(g), now = Date.now();
   Object.assign(a, { t0: now, fin: null, act: {}, prets: [], choix: null, verdict: 0, tourne: 0, rob: {}, rep: 0 });
   switch (s.type) {
     case 'dist': finir(a, libre(g) ? null : 90); break;
@@ -4650,7 +4659,7 @@ A.autoRetirerOk = d => { const g = S.game; S.ui.dialog = null; S.ui.pick = { mod
 /* ───────── Photo de profil : gardée dans ce navigateur, effacée de la base quand on part ───────── */
 const KEY_PHOTO = 'loupgarou.photo', PHOTO_OK = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{60,23900}$/;
 let photoMemoire = '';
-const maPhoto = () => { try { return localStorage.getItem(KEY_PHOTO) || photoMemoire; } catch (e) { return photoMemoire; } };
+const maPhoto = () => { let d = ''; try { d = localStorage.getItem(KEY_PHOTO) || ''; } catch (e) {} return d || photoMemoire || Tavlo.photo; };
 const enUrl = d => { const b = atob(d.slice(23)), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return URL.createObjectURL(new Blob([a], { type: 'image/jpeg' })); };
 let photoLocale = { d: '', url: '' };
 function maPhotoUrl() { const d = maPhoto(); if (photoLocale.d !== d) photoLocale = { d, url: PHOTO_OK.test(d) ? enUrl(d) : '' }; return photoLocale.url; }
@@ -4798,7 +4807,7 @@ async function surHote(v) {
       const { code, nom, uid: moi, envoi, lu } = ici, photos = ici.photos; S.soiree = d.soiree; S.players = d.players; S.attente = d.attente || []; S.game = d.game; S.setup = Object.assign(defaultSetup(), d.setup); S.present = null; Undo.stack = [];
       if (!solo()) await Net.retirer(code, moi); // le narrateur n'a pas de place autour du feu
       Store.now(); entrer('hote', code, solo() ? nom : '', moi); OL.photos = photos; OL.envoi = solo() ? envoi : {}; OL.lu = lu; OL.dejaCanaux = d.canaux || {}; (d.privs || []).forEach(k => { OL.dejaPriv[k] = '?'; }); garderSession();
-      Net.oublierPasse(code).catch(() => {}); if (d.reprise && S.game) A.autoPause();
+      Net.oublierPasse(code).catch(() => {}); if (Tavlo.actif) { Tavlo.recu = ''; Tavlo.regler(true); Tavlo.dire({ type: 'tavlo-code', code }); } if (d.reprise && S.game) A.autoPause();
       go(ecranHote()); if (solo()) parler(`${nom} mène maintenant la partie.`);
       openDialog({ title: 'Tu es l’hôte', text: solo() ? 'Ton téléphone fait maintenant tourner la partie : garde cette page ouverte jusqu’à la fin. Tu joues toujours comme avant.' : 'Tu es le narrateur : garde cet appareil avec toi, c’est lui qui fait tourner la partie.', buttons: [{ label: 'Compris', a: 'closeDialog', cls: 'primary' }] });
       changed();
@@ -5801,9 +5810,167 @@ const SYNTH = {
   },
 };
 
+/* ═════════ Dans Tavlo ═════════
+   Tavlo (le site d'un ami) ouvre ce jeu dans un cadre, à l'adresse « ?tavlo ». C'est lui qui connaît les joueurs, le
+   chef et les réglages : ici, plus de prénom à taper, de code à recopier ni de salon à remplir.
+   Tavlo → jeu  { type: 'tavlo', nom, photo, chef, chefNom, hote, hoteNom, lancer, code, mode, options, joueurs }
+                hote : cet appareil fait tourner la partie. lancer : numéro du dernier « Commencer » touché au salon.
+   jeu → Tavlo  'tavlo-pret', 'tavlo-code' (la partie est ouverte), 'tavlo-reglages' (changés en jeu),
+                'tavlo-partie' (une partie commence), 'tavlo-salon' (revenir au salon)
+   Hors de Tavlo, rien de tout ça ne sert. */
+const ORIGINES_TAVLO = /^(https:\/\/([a-z0-9-]+\.)*jouonsca\.workers\.dev|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
+const ATTENTE_MAX = 15000; // au-delà, on part sans ceux qui n'arrivent pas
+const ROBOTS_TAVLO = [0, 5, 6, 8, 10, 12];
+const Tavlo = {
+  actif: DANS_TAVLO, ici: null, origine: '', photo: '', robots: 0, attend: 0, blocage: '', recu: '', local: 0, enCours: false, sansChef: 0, minuterie: null,
+
+  demarrer() {
+    addEventListener('message', e => {
+      if (e.source !== window.parent || !ORIGINES_TAVLO.test(e.origin) || !e.data || e.data.type !== 'tavlo') return;
+      this.origine = e.origin; this.ici = e.data;
+      if (typeof e.data.photo === 'string' && PHOTO_OK.test(e.data.photo) && e.data.photo !== this.photo) { this.photo = e.data.photo; envoyerPhoto(); }
+      this.regler(); this.suivre(); render();
+    });
+    const bonjour = () => { if (this.ici) return; try { window.parent.postMessage({ type: 'tavlo-pret', v: 1 }, '*'); } catch (e) {} setTimeout(bonjour, 1500); }; // « * » : ce message ne contient rien
+    bonjour();
+    setInterval(() => this.suivre(), 4000); // réessaie tout seul après une coupure
+    go('home');
+  },
+  dire(o) { if (this.origine) window.parent.postMessage(o, this.origine); },
+
+  /* ───────── Être au bon endroit : ouvrir la partie, la rejoindre, ou passer la main ───────── */
+  async suivre() {
+    if (!this.ici || this.enCours) return;
+    this.enCours = true;
+    try { await this.pas(this.ici); } catch (e) { console.error(e); }
+    this.enCours = false;
+  },
+  async pas(d) {
+    const sess = !OL.role && lireJson(KEY_OL);
+    if (d.hote) {
+      if (sess && sess.role === 'hote' && S.soiree && S.soiree.code === sess.code && (d.code === sess.code || (!d.code && S.soiree.lance === d.lancer))) {
+        await reprendre(sess);
+        if (!hote() && lireJson(KEY_OL)) return; // pas de réseau : on réessaie dans un instant
+      }
+      if (hote() && !d.code && d.lancer > S.soiree.lance) this.fermer(); // le chef a changé de mode : autre village
+      if (OL.role === 'invite') { if (d.code === OL.code) return; Net.quitter(OL.code).catch(() => {}); sortir(); }
+      if (!hote()) {
+        this.regler(true);
+        await creerSoiree(VILLAGE_IDEAS[auHasard(VILLAGE_IDEAS.length)], d.mode !== 'mj', d.nom);
+        if (!hote()) return;
+        S.soiree.lance = 0;
+      }
+      if (d.code !== OL.code) this.dire({ type: 'tavlo-code', code: OL.code });
+      if (d.lancer > (S.soiree.lance || 0)) { S.soiree.lance = d.lancer; Store.save(); this.rassembler(); }
+      return this.passer(d);
+    }
+    if (hote()) {
+      if (d.chef) return this.dire({ type: 'tavlo-code', code: OL.code }); // on vient de recevoir la main
+      if (!d.code || d.code === OL.code) return;
+      this.fermer(); // la partie a repris sur l'appareil de quelqu'un d'autre
+    }
+    if (!d.code || (OL.role && OL.code === d.code)) return;
+    if (OL.role) { Net.quitter(OL.code).catch(() => {}); sortir(); }
+    if (sess && sess.role === 'invite' && sess.code === d.code) await reprendre(sess);
+    if (!OL.role) await rejoindre(d.nom, d.code, true);
+  },
+  fermer() { const c = OL.code; this.attend = 0; clearInterval(this.minuterie); sortir(); Net.fermer(c).catch(() => {}); },
+  // Le chef de Tavlo a changé : son appareil prend la partie. Avec un narrateur, on attend la fin de la partie.
+  passer(d) {
+    if (d.chef || !d.chefNom) { this.sansChef = 0; return; }
+    if (!this.sansChef) this.sansChef = Date.now();
+    if (Date.now() - this.sansChef < 3500 || !peutPasser() || this.attend) return;
+    const p = S.players.find(x => !x.local && norm(x.name) === norm(d.chefNom)); if (!p || !connecte(p.id)) return;
+    this.sansChef = 0; S.ui.nomIn = d.nom; return A.passerHoteOk({ id: p.id });
+  },
+
+  /* ───────── Lancer : on attend que tout le monde soit là, puis les cartes partent ───────── */
+  rassembler() {
+    clearInterval(this.minuterie); this.attend = Date.now(); this.blocage = ''; S.game = null; S.present = null; S.ui.dialog = null;
+    S.players = S.players.filter(p => !p.robot); rangerJoueurs(); Store.save(); go('salon');
+    this.minuterie = setInterval(() => this.verifier(), 300); this.verifier();
+  },
+  attendus() { const d = this.ici || {}; return (d.joueurs || []).filter(n => norm(n) !== norm(d.nom)); },
+  present(n) { return S.players.some(p => norm(p.name) === norm(n) && !p.robot && connecte(p.id)); },
+  assis: () => !solo() || S.players.some(p => p.id === OL.uid),
+  // Combien de joueurs aura la prochaine partie, robots et retardataires compris
+  combien() { return Math.max(S.players.filter(p => !p.robot).length + S.attente.length, solo() ? this.robots : 0); },
+  verifier() {
+    if (!hote() || !this.attend) return clearInterval(this.minuterie);
+    if (!this.assis()) return; // l'hôte joue aussi : jamais sans lui
+    if (this.attendus().every(n => this.present(n)) || Date.now() - this.attend > ATTENTE_MAX) this.partir();
+  },
+  partir() {
+    clearInterval(this.minuterie); this.attend = 0;
+    const L = (this.ici || {}).joueurs || [], place = p => { const i = L.findIndex(n => norm(n) === norm(p.name)); return i < 0 ? 99 : i; };
+    S.players = S.players.filter(p => p.local || connecte(p.id));
+    if (!S.soiree.assis) { S.players.sort((a, b) => place(a) - place(b)); S.soiree.assis = 1; } // l'ordre du salon, sauf si le chef a déplacé des places
+    while (solo() && S.players.length < Math.min(this.robots, MAXJ)) ajouteRobot();
+    this.blocage = pasPret() || '';
+    if (this.blocage) { S.players = S.players.filter(p => !p.robot); Store.save(); publierBientot(); return go('salon'); }
+    A.startGame();
+  },
+
+  /* ───────── Les réglages : les mêmes au salon et dans le jeu ───────── */
+  regler(force) {
+    const d = this.ici, o = d && d.options; if (!o || typeof o !== 'object') return;
+    const t = JSON.stringify([d.mode, o]); if (!force && t === this.recu) return;
+    if (!force && Date.now() - this.local < 1200) { clearTimeout(this.plusTard); this.plusTard = setTimeout(() => this.regler(), 1300); return; } // on vient d'y toucher ici
+    this.recu = t; const s = S.setup, connu = (v, L, d) => (L.some(x => x.id === v) ? v : d), off = {};
+    s.prevu = null; s.wolvesAuto = o.loups === 'auto'; if (!s.wolvesAuto) s.wolves = +o.loups || 1;
+    s.mode = connu(o.revele, MODES, 'clair'); s.mini = connu(o.mini, MINI_MODES, 'gains'); s.rythme = connu(o.rythme, RYTHMES, 'normal');
+    s.capitaine = !!o.capitaine; s.garde = !!o.garde;
+    EVENTS.forEach(e => { if (Array.isArray(o.evs) && !o.evs.includes(e.id)) off[e.id] = true; });
+    s.events = { on: !!o.evenements, off, noRepeat: o.evUnique !== false };
+    s.roles = {}; ROLES.forEach(r => { if (!r.multi && o['r_' + r.id]) s.roles[r.id] = 1; });
+    this.robots = ROBOTS_TAVLO.includes(o.robots) ? o.robots : 0;
+    this.enDirect(); Store.save(); if (hote()) publierBientot(); render();
+  },
+  options() {
+    const s = S.setup, o = { loups: s.wolvesAuto ? 'auto' : String(s.wolves), revele: s.mode, rythme: s.rythme, mini: s.mini, robots: this.robots, capitaine: !!s.capitaine, garde: !!s.garde,
+      evenements: !!s.events.on, evs: EVENTS.filter(e => !s.events.off[e.id]).map(e => e.id), evUnique: s.events.noRepeat !== false };
+    ROLES.forEach(r => { if (!r.multi) o['r_' + r.id] = !!s.roles[r.id]; });
+    return o;
+  },
+  // Appelé après chaque réglage changé dans le jeu : le salon de Tavlo suit
+  partager() { if (!this.actif || !hote()) return; S.setup.prevu = null; this.local = Date.now(); this.enDirect(); clearTimeout(this.envoi); this.envoi = setTimeout(() => this.dire({ type: 'tavlo-reglages', options: this.options() }), 250); },
+  enDirect() { if (hote() && enJeu() && S.game.auto) { if (S.game.auto.rythme === S.setup.rythme) delete S.game.auto.voulu; else S.game.auto.voulu = S.setup.rythme; } }, // appliqué à l'étape suivante
+
+  /* ───────── Écrans ───────── */
+  chef() { return (this.ici && this.ici.hoteNom) || 'l’hôte'; },
+  vueAttente() {
+    const d = this.ici, t = S.ui.erreur || (!d ? 'Le jeu se prépare…' : d.hote ? 'Le village s’installe autour du feu…' : `${this.chef()} allume le feu…`);
+    return `<div class="screen"><div class="tv"><div class="emblem big">${icon('wolf-howl')}</div><div class="occupe">${esc(t)}</div></div></div>`;
+  },
+  // L'hôte, entre deux parties
+  vueSalon() {
+    const L = this.attendus(), la = L.filter(n => this.present(n)).length, places = S.players.map((p, i) => ({ n: i + 1, name: p.name, cls: !p.local && !connecte(p.id) ? 'absent' : '', dedans: visage(p.id, i + 1) }));
+    const [t, s] = this.attend ? ['Le village se réunit', L.length ? `${la} sur ${L.length} ${la > 1 ? 'sont arrivés' : 'est arrivé'}. La partie commence toute seule.` : 'La partie commence.'] : this.blocage ? ['Pas encore prêt', this.blocage] : ['Partie arrêtée', 'Relance quand tu veux, tout le monde est encore là.'];
+    return `<div class="jr"><main class="jr-scroll">${tete(t, s)}${places.length ? rondHtml(places, { sansMj: solo() }) : ''}</main><footer class="jr-bas">${this.attend ? `<button class="btn" data-a="tavloSansAttendre">Commencer sans attendre</button>` : this.basHote()}</footer></div>`;
+  },
+  basHote() { return `<button class="btn primary big" data-a="rejouer">${icon('cycle')}Rejouer</button><button class="btn" data-a="reglages">${icon('cog')}Réglages</button>`; },
+  vueInvite(p) { return { corps: `${p.arret ? tete('Partie arrêtée', `En attente que ${this.chef()} relance la partie.`) : tete('Le village se réunit', 'La partie commence dans un instant.')}${rondPub()}${p.auto ? hDiscussion('v') : ''}` }; },
+  // Ajouté en haut des rôles : tout ce qui se réglait dans le salon
+  extras() {
+    const choix = (L, k, a, x, cls) => `<div class="modes ${cls || ''}">${L.map(m => `<button class="mode-choix ${S.setup[k] === m.id ? 'sel' : ''}" data-a="${a}" data-${x}="${m.id}" aria-pressed="${S.setup[k] === m.id}"><b>${m.nom}</b><span>${m.d}</span></button>`).join('')}</div>`;
+    const pris = S.ui.placePrise, places = S.players.filter(p => !p.robot).map((p, i) => ({ n: i + 1, name: p.name, cls: pris === p.id ? 'prise' : '', dedans: visage(p.id, i + 1), act: `data-a="prendrePlace" data-id="${esc(p.id)}"` }));
+    return `${enJeu() ? `<div class="alert tip">${icon('info')}<span>La partie continue. ${solo() ? 'Le rythme change dès la prochaine étape. Le reste' : 'Ces réglages'} servira à la partie suivante.</span></div>`.replace('Ces réglages servira', 'Ces réglages serviront') : ''}
+      <div class="panel"><span class="field-label">Quand quelqu’un meurt</span>${choix(MODES, 'mode', 'setMode', 'm')}</div>
+      ${solo() ? `<div class="panel"><span class="field-label">Rythme</span>${choix(RYTHMES, 'rythme', 'setRythme', 'r', 'quatre')}</div><div class="panel"><span class="field-label">Mini-jeux des morts</span>${choix(MINI_MODES, 'mini', 'setMini', 'm', 'lignes')}</div>
+      <div class="panel"><span class="field-label">Compléter avec des robots</span><div class="chips">${ROBOTS_TAVLO.map(n => `<button class="chip ${this.robots === n ? 'sel' : ''}" data-a="tavloRobots" data-n="${n}" aria-pressed="${this.robots === n}">${n ? 'Jusqu’à ' + n : 'Aucun'}</button>`).join('')}</div></div>` : ''}
+      ${!enJeu() && places.length > 2 ? `<div class="panel"><span class="field-label">Places autour du feu</span>${rondHtml(places, { sansMj: solo() })}<p class="muted centre">${pris ? 'Touche maintenant l’autre place.' : 'Touche deux joueurs pour échanger leurs places.'}</p></div>` : ''}`;
+  },
+};
+A.reglages = () => { S.ui.dialog = null; S.ui.placePrise = null; go('setup'); };
+A.rejouer = () => { if (hote()) Tavlo.rassembler(); };
+A.tavloSansAttendre = () => { if (hote() && Tavlo.attend && Tavlo.assis()) Tavlo.partir(); };
+A.tavloRobots = d => { Tavlo.robots = +d.n; apresReglage(); };
+A.tavloSalon = () => { S.ui.dialog = null; render(); Tavlo.dire({ type: 'tavlo-salon' }); };
+
 /* ═════════ Démarrage ═════════ */
 (function () {
   Store.load(); Media.demarrer();
+  if (Tavlo.actif) return Tavlo.demarrer();
   const sess = lireJson(KEY_OL), lien = codeDuLien();
   S.ui.nomIn = lireNom();
   render();

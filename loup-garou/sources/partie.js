@@ -674,9 +674,9 @@ A.seatFlag = d => {
 A.gens = () => openDialog({ title: 'Joueurs', vue: () => {
   const g = S.game; if (!g) return '<p>La partie n’a pas commencé.</p>';
   return `${S.attente.map(p => { const L = g.seats.filter(x => !x.local && !connecte(x.id)).sort((a, b) => (norm(b.name) === norm(p.name)) - (norm(a.name) === norm(p.name)));
-    return `<div class="alert warn"><b>${esc(p.name)}</b> vient d’entrer avec le code.${L.length ? ` Si c’est quelqu’un de la partie sur un autre téléphone, donne-lui sa place :<div class="chips" style="margin-top:8px">${L.map(x => `<button class="chip" data-a="donnerPlace" data-id="${esc(p.id)}" data-n="${x.n}">${esc(x.name)}</button>`).join('')}</div>` : ' Il jouera à la prochaine partie.'}</div>`; }).join('')}
+    return `<div class="alert warn"><b>${esc(p.name)}</b> ${Tavlo.actif ? 'vient d’arriver' : 'vient d’entrer avec le code'}.${L.length ? ` Si c’est quelqu’un de la partie sur un autre téléphone, donne-lui sa place :<div class="chips" style="margin-top:8px">${L.map(x => `<button class="chip" data-a="donnerPlace" data-id="${esc(p.id)}" data-n="${x.n}">${esc(x.name)}</button>`).join('')}</div>` : ' Il jouera à la prochaine partie.'}</div>`; }).join('')}
     <div class="gens">${g.seats.map(x => `<div class="gens-l"><i class="point ${x.local ? 'local' : connecte(x.id) ? 'on' : ''}"></i><span>${esc(x.name)}</span><small>${x.robot ? 'robot' : x.local ? 'sans téléphone' : connecte(x.id) ? 'connecté' : 'hors ligne'}</small>${g.auto ? (horsLigne(x) ? `<button class="btn small ${x.remplace ? 'on' : 'ghost'}" data-a="remplacer" data-n="${x.n}">${x.remplace ? 'Un robot joue' : 'Mettre un robot'}</button>` : '<i></i>') : `<button class="btn small ghost" data-a="carteLocale" data-n="${x.n}">Sa carte</button>`}</div>`).join('')}</div>
-    <div class="row"><span class="grand-code petit">${esc(OL.code)}</span><button class="btn small" data-a="partager">Envoyer le lien</button></div>`; }, buttons: [{ label: 'Fermer', a: 'closeDialog', cls: 'primary' }] });
+    ${Tavlo.actif ? '' : `<div class="row"><span class="grand-code petit">${esc(OL.code)}</span><button class="btn small" data-a="partager">Envoyer le lien</button></div>`}`; }, buttons: [{ label: 'Fermer', a: 'closeDialog', cls: 'primary' }] });
 A.donnerPlace = d => {
   const g = S.game, x = seat(g, +d.n), p = S.players.find(y => y.id === x.id), vieux = x.id;
   x.id = d.id; if (p) p.id = d.id; S.attente = S.attente.filter(y => y.id !== d.id);
@@ -730,7 +730,7 @@ A.menu = () => openDialog({ title: 'Menu du narrateur', html: `<div class="menu-
     ${S.phone ? `<button class="btn" data-a="menuRoles">${icon('eye-target')}${S.ui.showRoles ? 'Masquer les rôles' : 'Afficher les rôles'}</button><button class="btn" data-a="menuSound">${icon('sound-on')}Son et musique</button>` : ''}
     <button class="btn" data-a="eliminate">${icon('death-skull')}Éliminer un joueur</button><button class="btn" data-a="quit">${icon('exit-door')}Un joueur s’en va</button>
     <button class="btn" data-a="redistribute">${icon('cycle')}Redistribuer les rôles</button><button class="btn" data-a="endPick">${icon('crown')}Finir la partie</button>
-    <button class="btn" data-a="versSalon">${icon('campfire')}Arrêter et revenir au salon</button></div>`, buttons: [{ label: 'Fermer', a: 'closeDialog' }] });
+    ${Tavlo.actif ? `<button class="btn" data-a="reglages">${icon('cog')}Réglages</button><button class="btn" data-a="settings">${icon('card-play')}Images et sons</button>` : ''}<button class="btn" data-a="versSalon">${icon('campfire')}${Tavlo.actif ? 'Arrêter la partie' : 'Arrêter et revenir au salon'}</button></div>`, buttons: [{ label: 'Fermer', a: 'closeDialog' }] });
 A.menuRoles = () => { S.ui.dialog = null; S.ui.showRoles = !S.ui.showRoles; render(); };
 A.menuSound = () => { S.ui.dialog = null; S.ui.soundPanel = true; render(); };
 A.toggleRoles = () => { S.ui.showRoles = !S.ui.showRoles; render(); };
@@ -738,8 +738,8 @@ A.eliminate = () => startSeatPick('eliminate');
 A.quit = () => startSeatPick('quit');
 A.endPick = () => openDialog({ title: 'Fin de partie', text: 'Qui a gagné ?', html: `<div class="chips">${WINNERS.map(w => `<button class="chip" data-a="confirmWin" data-w="${w.id}">${esc(w.name)}</button>`).join('')}</div>`, buttons: [{ label: 'Annuler', a: 'closeDialog' }] });
 A.redistribute = () => openDialog({ title: 'Redistribuer les rôles ?', text: 'La partie en cours s’arrête et de nouveaux rôles sont tirés au sort.', buttons: [{ label: 'Annuler', a: 'closeDialog' }, { label: 'Redistribuer', a: 'redistSame', cls: 'primary' }] });
-A.redistSame = () => { S.game = null; rangerJoueurs(); const non = pasPret(); if (non) { S.ui.dialog = null; go('salon'); return toast(non); } A.startGame(); };
-A.versSalon = () => openDialog({ title: 'Arrêter la partie ?', text: 'Tout le monde revient au salon. Les rôles de cette partie sont oubliés.', buttons: [{ label: 'Continuer la partie', a: 'closeDialog' }, { label: 'Arrêter', a: 'versSalonOk', cls: 'primary' }] });
+A.redistSame = () => { if (Tavlo.actif) return Tavlo.rassembler(); S.game = null; rangerJoueurs(); const non = pasPret(); if (non) { S.ui.dialog = null; go('salon'); return toast(non); } A.startGame(); };
+A.versSalon = () => openDialog({ title: 'Arrêter la partie ?', text: Tavlo.actif ? 'Les rôles de cette partie sont oubliés. Tu pourras en relancer une tout de suite.' : 'Tout le monde revient au salon. Les rôles de cette partie sont oubliés.', buttons: [{ label: 'Continuer la partie', a: 'closeDialog' }, { label: 'Arrêter', a: 'versSalonOk', cls: 'primary' }] });
 
 /* ───────── Libellé du bouton Annuler ───────── */
 function undoLabel(p, B0, G) {

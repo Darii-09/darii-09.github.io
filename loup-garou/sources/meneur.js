@@ -143,7 +143,8 @@ function suivantAuto() {
   changed();
 }
 function entrerAuto(s) { // appelé à la fin de enterStep
-  const g = S.game, a = g.auto, r = rythme(g), now = Date.now();
+  const g = S.game, a = g.auto; if (a.voulu) { a.rythme = a.voulu; delete a.voulu; } // changé par l'hôte pendant l'étape d'avant
+  const r = rythme(g), now = Date.now();
   Object.assign(a, { t0: now, fin: null, act: {}, prets: [], choix: null, verdict: 0, tourne: 0, rob: {}, rep: 0 });
   switch (s.type) {
     case 'dist': finir(a, libre(g) ? null : 90); break;

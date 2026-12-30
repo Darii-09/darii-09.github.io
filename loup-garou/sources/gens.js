@@ -3,7 +3,7 @@
 /* ───────── Photo de profil : gardée dans ce navigateur, effacée de la base quand on part ───────── */
 const KEY_PHOTO = 'loupgarou.photo', PHOTO_OK = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{60,23900}$/;
 let photoMemoire = '';
-const maPhoto = () => { try { return localStorage.getItem(KEY_PHOTO) || photoMemoire; } catch (e) { return photoMemoire; } };
+const maPhoto = () => { let d = ''; try { d = localStorage.getItem(KEY_PHOTO) || ''; } catch (e) {} return d || photoMemoire || Tavlo.photo; };
 const enUrl = d => { const b = atob(d.slice(23)), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return URL.createObjectURL(new Blob([a], { type: 'image/jpeg' })); };
 let photoLocale = { d: '', url: '' };
 function maPhotoUrl() { const d = maPhoto(); if (photoLocale.d !== d) photoLocale = { d, url: PHOTO_OK.test(d) ? enUrl(d) : '' }; return photoLocale.url; }
@@ -151,7 +151,7 @@ async function surHote(v) {
       const { code, nom, uid: moi, envoi, lu } = ici, photos = ici.photos; S.soiree = d.soiree; S.players = d.players; S.attente = d.attente || []; S.game = d.game; S.setup = Object.assign(defaultSetup(), d.setup); S.present = null; Undo.stack = [];
       if (!solo()) await Net.retirer(code, moi); // le narrateur n'a pas de place autour du feu
       Store.now(); entrer('hote', code, solo() ? nom : '', moi); OL.photos = photos; OL.envoi = solo() ? envoi : {}; OL.lu = lu; OL.dejaCanaux = d.canaux || {}; (d.privs || []).forEach(k => { OL.dejaPriv[k] = '?'; }); garderSession();
-      Net.oublierPasse(code).catch(() => {}); if (d.reprise && S.game) A.autoPause();
+      Net.oublierPasse(code).catch(() => {}); if (Tavlo.actif) { Tavlo.recu = ''; Tavlo.regler(true); Tavlo.dire({ type: 'tavlo-code', code }); } if (d.reprise && S.game) A.autoPause();
       go(ecranHote()); if (solo()) parler(`${nom} mène maintenant la partie.`);
       openDialog({ title: 'Tu es l’hôte', text: solo() ? 'Ton téléphone fait maintenant tourner la partie : garde cette page ouverte jusqu’à la fin. Tu joues toujours comme avant.' : 'Tu es le narrateur : garde cet appareil avec toi, c’est lui qui fait tourner la partie.', buttons: [{ label: 'Compris', a: 'closeDialog', cls: 'primary' }] });
       changed();

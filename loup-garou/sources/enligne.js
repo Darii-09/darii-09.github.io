@@ -118,7 +118,7 @@ function sortir(message) {
   Audio2.stopAll();
   try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
   S.ui.dialog = null; S.ui.tient = false; go('home');
-  if (message) toast(message);
+  if (message && !Tavlo.actif) toast(message);
 }
 
 /* ───────── Côté narrateur ───────── */
@@ -143,7 +143,7 @@ function surJoueurs(brut) {
     if (ancien) return demandePlace(id, ancien);
     if (S.game) { S.attente.push({ id, name: nomLibre(map[id].nom, S.attente.map(x => x.name)) }); toast(`${map[id].nom} attend la prochaine partie.`); }
     else if (S.players.length >= MAXJ) S.attente.push({ id, name: nomLibre(map[id].nom, connus().map(x => x.name)) });
-    else { S.players.push({ id, name: nomLibre(map[id].nom, connus().map(x => x.name)) }); if (Object.keys(avant).length) toast(`${S.players[S.players.length - 1].name} entre dans le village.`); }
+    else { S.players.push({ id, name: nomLibre(map[id].nom, connus().map(x => x.name)) }); if (Object.keys(avant).length && !Tavlo.actif) toast(`${S.players[S.players.length - 1].name} entre dans le village.`); }
   });
   S.attente = S.attente.filter(p => map[p.id]);
   if (!S.game) S.players = S.players.filter(p => p.local || map[p.id]);
@@ -190,6 +190,7 @@ function makePub() {
   const g = S.game, so = S.soiree || {}, st = S.setup;
   const pub = { v: 1, village: so.village || '', imgs: OL.imgs, mode: g ? g.mode : st.mode, comp: compoActuelle() };
   if (so.auto) { pub.auto = 1; pub.hid = OL.uid; }
+  if (Tavlo.actif && !g && !Tavlo.attend) pub.arret = 1;
   pubGens(pub);
   if (S.screen === 'present' && S.present) { const it = S.present.list[S.present.idx]; pub.present = { r: it.id, n: it.n, i: S.present.idx + 1, t: S.present.list.length }; }
   if (!g) return Object.assign(pub, { phase: 'salon', roster: S.players.map(p => (p.robot ? { id: p.id, name: p.name, b: 1 } : { id: p.id, name: p.name })) });
@@ -341,6 +342,7 @@ function surPub(t) {
   const p = t ? lireSur(t) : null; if (!p) return;
   const av = OL.pub; OL.pub = p;
   if (!av || av.pas !== p.pas || (p.vote && (!av.vote || av.vote.id !== p.vote.id))) { OL.sel = null; OL.choix = {}; }
+  if (Tavlo.actif && av && av.gid !== p.gid && p.phase === 'jeu') Tavlo.dire({ type: 'tavlo-partie' });
   if (av && av.gid !== p.gid) { OL.envoi = p.phase === 'salon' && OL.envoi.props ? { props: OL.envoi.props } : {}; OL.mini = null; OL.lu = []; S.vues = {}; S.ui.coup = null; }
   if (av && p.tir && !(av.tir && av.tir.id === p.tir.id)) coupDeFeu(p.tir);
   if (!hote()) { recevoirImages(p.imgs || {}); if (p.auto && av) sonsPub(av, p); Audio2.apply(); }
@@ -352,7 +354,7 @@ function surPriv(v) {
   const id = x => (x && x.act ? x.act.id : '') + (x && x.choix ? x.choix.id : '');
   if (id(OL.priv) !== id(v)) {
     OL.sel = null; OL.choix = {};
-    if (OL.pub && OL.pub.auto && id(v)) try { navigator.vibrate(180); } catch (e) {} // c'est ton tour
+    if (OL.pub && OL.pub.auto && id(v)) { try { navigator.vibrate(180); } catch (e) {} if (hote() && (S.screen === 'setup' || S.screen === 'settings')) go('joueur'); } // c'est ton tour
   }
   OL.priv = v;
 }

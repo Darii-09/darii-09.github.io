@@ -1,6 +1,7 @@
 /* ═════════ Démarrage ═════════ */
 (function () {
   Store.load(); Media.demarrer();
+  if (Tavlo.actif) return Tavlo.demarrer();
   const sess = lireJson(KEY_OL), lien = codeDuLien();
   S.ui.nomIn = lireNom();
   render();
